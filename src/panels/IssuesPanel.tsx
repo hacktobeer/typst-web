@@ -4,7 +4,8 @@ type Props = { diagnostics: Diagnostic[]; onJump: (line: number, column?: number
 
 export default function IssuesPanel({ diagnostics, onJump }: Props) {
   const errors = diagnostics.filter((item) => item.severity === "error").length;
-  const warnings = diagnostics.length - errors;
+  const warnings = diagnostics.filter((item) => item.severity === "warning").length;
+  const infos = diagnostics.length - errors - warnings;
 
   if (diagnostics.length === 0) {
     return (
@@ -20,6 +21,12 @@ export default function IssuesPanel({ diagnostics, onJump }: Props) {
         <span className="severity-dot error" /> {errors} error{errors === 1 ? "" : "s"}
         <span className="summary-gap" />
         <span className="severity-dot warning" /> {warnings} warning{warnings === 1 ? "" : "s"}
+        {infos > 0 && (
+          <>
+            <span className="summary-gap" />
+            <span className="severity-dot info" /> {infos} info
+          </>
+        )}
       </div>
       <div className="issues-list">
         {diagnostics.map((diagnostic, index) => (
@@ -34,6 +41,9 @@ export default function IssuesPanel({ diagnostics, onJump }: Props) {
               <span className="issue-message">{diagnostic.message}</span>
               <span className="issue-location">
                 {diagnostic.file}:{diagnostic.line}:{diagnostic.column}
+                <span className={`issue-source ${diagnostic.source ?? "typst"}`}>
+                  {diagnostic.source ?? "typst"}
+                </span>
               </span>
             </span>
           </button>

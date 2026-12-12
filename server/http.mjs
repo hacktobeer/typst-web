@@ -1,4 +1,5 @@
 import { compileSvg, exportDocument, typstVersion } from "./compile.mjs";
+import { lintService, tinymistVersion } from "./tinymist.mjs";
 
 const MAX_BODY = 4 * 1024 * 1024;
 const JSON_TYPE = /^application\/json\b/i;
@@ -28,7 +29,7 @@ function readBody(req) {
 }
 
 function sendJson(res, status, value) {
-  if (res.writableEnded || res.destroyed) return;
+  if (res.writableEnded || res.destroyed || res.headersSent) return;
   const body = JSON.stringify(value);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(body);
@@ -49,6 +50,21 @@ function assertAllowedPost(req) {
   if (!JSON_TYPE.test(req.headers["content-type"] || "")) {
     throw requestError(415, "Expected Content-Type: application/json.");
   }
+}
+
+async function getLintRequest(req) {
+  assertAllowedPost(req);
+  const body = await readBody(req);
+  const parsed = JSON.parse(body || "{}");
+  if (typeof parsed.sessionId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(parsed.sessionId)) {
+    throw new Error("Invalid lint session.");
+  }
+  if (typeof parsed.source !== "string" || parsed.source.length > 2 * 1024 * 1024) {
+    throw new Error("Invalid lint source.");
+  }
+  const version = Number(parsed.version);
+  if (!Number.isInteger(version) || version < 1) throw new Error("Invalid lint version.");
+  return { sessionId: parsed.sessionId, source: parsed.source, version };
 }
 
 async function getBody(req) {
@@ -84,7 +100,20 @@ export async function handleApi(req, res) {
   const request = abortFor(req, res);
   try {
     if (req.method === "GET" && url.pathname === "/api/info") {
-      return sendJson(res, 200, { typstVersion: await typstVersion() });
+      return sendJson(res, 200, { typstVersion: await typstVersion(), tinymist: await tinymistVersion() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/lint/stream") {
+      const sessionId = url.searchParams.get("session") || "";
+      return lintService.subscribe(sessionId, req, res);
+    }
+    if (req.method === "POST" && url.pathname === "/api/lint") {
+      const lint = await getLintRequest(req);
+      try {
+        await lintService.update(lint.sessionId, lint.source, lint.version);
+      } catch {
+        throw requestError(503, "Tinymist linting is unavailable.");
+      }
+      return sendJson(res, 202, { ok: true });
     }
     if (req.method === "POST" && url.pathname === "/api/compile") {
       const { source, known } = await getBody(req);

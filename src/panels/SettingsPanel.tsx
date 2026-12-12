@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import type { TinymistInfo } from "../lib/api";
 import { fontChoices, type EditorSettings } from "../lib/settings";
 
 type Props = {
   settings: EditorSettings;
   version: string;
+  tinymist: TinymistInfo | null;
   onChange: (patch: Partial<EditorSettings>) => void;
 };
 
-export default function SettingsPanel({ settings, version, onChange }: Props) {
+export default function SettingsPanel({ settings, version, tinymist, onChange }: Props) {
   const [fontSize, setFontSize] = useState(String(settings.fontSize));
 
   useEffect(() => {
@@ -36,6 +38,10 @@ export default function SettingsPanel({ settings, version, onChange }: Props) {
         <label className="setting-row">
           <span>Compiler</span>
           <span className="setting-value">Latest (Typst {version})</span>
+        </label>
+        <label className="setting-row">
+          <span>Linter</span>
+          <span className="setting-value">{tinymist ? `Tinymist ${tinymist.version}` : "Not installed"}</span>
         </label>
       </section>
 

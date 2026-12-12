@@ -14,6 +14,48 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function openDiagnostics(pathname) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      { host: "127.0.0.1", port, path: pathname, headers: { Accept: "text/event-stream" } },
+      (res) => {
+        let buffer = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          buffer += chunk;
+          const events = buffer.split("\n\n");
+          buffer = events.pop() ?? "";
+          for (const event of events) {
+            const lines = event.split("\n");
+            const name = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+            const data = lines
+              .filter((line) => line.startsWith("data:"))
+              .map((line) => line.slice(5).trim())
+              .join("\n");
+            if (name !== "diagnostics" || !data) continue;
+            try {
+              const payload = JSON.parse(data);
+              if (payload.diagnostics?.length) {
+                req.destroy();
+                resolve(payload.diagnostics);
+              }
+            } catch {
+              // Ignore a malformed event; the next one can still be read.
+            }
+          }
+        });
+        res.on("end", () => reject(new Error("diagnostics stream ended")));
+      },
+    );
+    req.on("error", reject);
+    req.end();
+    setTimeout(() => {
+      req.destroy();
+      reject(new Error("diagnostics stream timed out"));
+    }, 15000).unref?.();
+  });
+}
+
 function request(pathname, { method = "GET", headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
@@ -50,8 +92,14 @@ before(async () => {
   throw new Error("server did not start");
 });
 
-after(() => {
-  server?.kill("SIGKILL");
+after(async () => {
+  if (!server || server.exitCode !== null) return;
+  server.kill("SIGTERM");
+  await Promise.race([
+    new Promise((resolve) => server.once("exit", resolve)),
+    sleep(2000),
+  ]);
+  if (server.exitCode === null) server.kill("SIGKILL");
 });
 
 test("malformed URL returns 400 and keeps the server alive", async () => {
@@ -105,4 +153,26 @@ test("API rejects non-JSON and foreign origins", async () => {
 test("missing assets return 404 instead of the app HTML", async () => {
   const missing = await request("/assets/missing.js");
   assert.equal(missing.status, 404);
+});
+
+test("tinymist publishes live lint diagnostics over SSE", async (t) => {
+  const info = JSON.parse((await request("/api/info")).body);
+  if (!info.tinymist) {
+    t.skip("tinymist is not installed");
+    return;
+  }
+
+  const session = `test-${Date.now()}`;
+  const source = "#let f() = if true {\n  set text(red)\n  return;\n} else {\n  return [];\n}\n";
+  const diagnostics = openDiagnostics(`/api/lint/stream?session=${session}`);
+
+  const post = await request("/api/lint", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: session, source, version: 1 }),
+  });
+  assert.equal(post.status, 202);
+
+  const lints = await diagnostics;
+  assert.ok(lints.some((item) => /discarded/.test(item.message) && item.source === "tinymist"));
 });

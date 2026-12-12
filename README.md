@@ -10,6 +10,7 @@ compiled pages in a React + CodeMirror 6 editor.
 
 - Node.js 20.19+ or 22.12+ (tested on Node 26)
 - `typst` 0.15.x on `PATH`
+- Optional: `tinymist` 0.15.x (Typst 0.15.1) on `PATH` for live linting
 
 ```sh
 typst --version
@@ -68,6 +69,31 @@ HOST=0.0.0.0 PORT=8080 npm start
 Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
 `npm start`. Keep the host on localhost unless the compiler server is isolated.
 
+## Live linting (optional)
+
+Tinymist runs as a language server next to the app. It adds static lint
+warnings and errors to the editor and the Issues panel. The normal compiler
+diagnostics still come from `typst`.
+
+Install a release that matches Typst 0.15.1. The v0.15.14 release is tested:
+
+<https://github.com/Myriad-Dreamin/tinymist/releases>
+
+Put the binary on `PATH` or point `TINYMIST` at it:
+
+```sh
+tinymist --version          # should report Typst Version: 0.15.1
+TINYMIST=/path/to/tinymist npm run dev
+```
+
+The server starts one Tinymist LSP process per browser session and communicates
+over stdio. It exposes no extra port. Idle sessions close after a few seconds.
+Set `TINYMIST_DISABLE=1` to turn linting off.
+
+Tinymist lints are best-effort static checks. The Typst compiler still stops at
+the first runtime evaluation error, so Tinymist does not make all runtime
+errors appear at once.
+
 ## Features
 
 - Live SVG preview with fit/zoom controls, multi-page scrolling and last-good
@@ -76,6 +102,7 @@ Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
   folding, syntax lint and optional Vim mode.
 - Compiler diagnostics as squiggles, an issues badge and an issues panel with
   click-to-line.
+- Optional live Tinymist linting with source badges in the Issues panel.
 - File, outline, search and settings panels.
 - Light, dark and system themes, persisted in the browser.
 - PDF, PNG and SVG export; multi-page PNG/SVG exports are served as a ZIP.
@@ -85,9 +112,11 @@ Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
 
 ```
 React + CodeMirror 6 + SVG preview
-        │  HTTP JSON
+        │  HTTP JSON + SSE diagnostics
         ▼
 Node server  ──spawn──►  typst 0.15.1
+      │
+      └──stdio LSP──►  tinymist (optional)
 ```
 
 The server compiles each request in a fresh temp directory:
@@ -107,7 +136,8 @@ npm run test:e2e  # builds, starts the production server and drives Chromium
 ```
 
 The E2E test uses `playwright-core` and an installed Chromium. Set
-`CHROME_PATH` if the browser is not in the Playwright cache.
+`CHROME_PATH` if the browser is not in the Playwright cache. The Tinymist lint
+test and E2E check are skipped when `tinymist` is not installed.
 
 ## Known limits
 
@@ -117,6 +147,7 @@ The E2E test uses `playwright-core` and an installed Chromium. Set
 - Share links use base64; very large documents may exceed browser URL limits.
 - Scroll-on-type, hover documentation and compiler version switching are not
   available.
+- Tinymist lints do not bypass Typst’s first-error stop for runtime evaluation.
 - `@preview` packages need network access on their first compile.
 
 ## License

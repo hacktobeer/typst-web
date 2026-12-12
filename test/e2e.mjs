@@ -71,6 +71,7 @@ async function run() {
 
   try {
     await waitForServer();
+    const serverInfo = await (await fetch(`${base}/api/info`)).json();
     await page.goto(base);
     await page.waitForSelector(".paper img", { timeout: 15000 });
     assert.equal(await page.locator(".title-button").innerText(), "Typst Playground");
@@ -208,6 +209,23 @@ async function run() {
     errors.splice(errorsBeforeFailure);
     console.log("ok failed compile status");
 
+    if (serverInfo.tinymist) {
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("Control+A");
+      await page.keyboard.type("#let f() = if true {\n  set text(red)\n  return;\n} else {\n  return [];\n}\n");
+      await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
+      await page.locator('.rail:not(.rail-mobile) [aria-label="See issues and suggestions"]').click();
+      await page.waitForFunction(
+        () => [...document.querySelectorAll(".issue-row")].some((row) => row.textContent?.includes("implicitly discarded")),
+        null,
+        { timeout: 15000 },
+      );
+      const lintRow = page.locator(".issue-row").filter({ hasText: "implicitly discarded" });
+      assert.match(await lintRow.innerText(), /tinymist/i);
+      await page.locator(".panel-close").click();
+      console.log("ok tinymist lint");
+    }
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(500);
     assert.ok(await page.locator(".rail-mobile").isVisible());
@@ -224,7 +242,14 @@ async function run() {
     console.log("\nE2E passed");
   } finally {
     await browser.close();
-    server.kill("SIGKILL");
+    if (server.exitCode === null) {
+      server.kill("SIGTERM");
+      await Promise.race([
+        new Promise((resolve) => server.once("exit", resolve)),
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ]);
+      if (server.exitCode === null) server.kill("SIGKILL");
+    }
   }
 }
 

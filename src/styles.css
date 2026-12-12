@@ -623,6 +623,8 @@ a { color: inherit; }
 .severity-dot { width: 7px; height: 7px; flex: 0 0 7px; display: inline-block; border-radius: 50%; background: var(--muted); }
 .severity-dot.error { background: #ea3e47; }
 .severity-dot.warning { background: #f88938; }
+.severity-dot.info { background: #3b82f6; }
+.severity-dot.hint { background: var(--muted); }
 
 .issue-row {
   display: flex;
@@ -639,7 +641,9 @@ a { color: inherit; }
 .issue-row:hover { background: var(--hover); }
 .issue-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .issue-message { font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
-.issue-location { color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.issue-location { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+.issue-source { padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; color: var(--muted); font-family: var(--sans); font-size: 9px; line-height: 1.2; text-transform: uppercase; letter-spacing: 0.02em; }
+.issue-source.tinymist { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); color: var(--brand); }
 
 .panel-input {
   width: 100%;

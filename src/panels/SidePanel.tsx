@@ -1,5 +1,5 @@
 import type { Panel } from "../components/Rail";
-import type { Diagnostic } from "../lib/api";
+import type { Diagnostic, TinymistInfo } from "../lib/api";
 import type { EditorSettings } from "../lib/settings";
 import FilePanel from "./FilePanel";
 import IssuesPanel from "./IssuesPanel";
@@ -14,6 +14,7 @@ type Props = {
   diagnostics: Diagnostic[];
   settings: EditorSettings;
   version: string;
+  tinymist: TinymistInfo | null;
   onClose: () => void;
   onJump: (line: number, column?: number) => void;
   onSettings: (patch: Partial<EditorSettings>) => void;
@@ -45,7 +46,12 @@ export default function SidePanel(props: Props) {
         {panel === "issues" && <IssuesPanel diagnostics={props.diagnostics} onJump={props.onJump} />}
         {panel === "search" && <SearchPanel source={props.source} onJump={props.onJump} />}
         {panel === "settings" && (
-          <SettingsPanel settings={props.settings} version={props.version} onChange={props.onSettings} />
+          <SettingsPanel
+            settings={props.settings}
+            version={props.version}
+            tinymist={props.tinymist}
+            onChange={props.onSettings}
+          />
         )}
       </div>
     </aside>

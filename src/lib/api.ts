@@ -2,12 +2,15 @@ export type Page = { hash: string; svg: string; width: number; height: number };
 
 export type ServerPage = { hash: string; svg?: string; width: number; height: number };
 
+export type DiagnosticSeverity = "error" | "warning" | "info" | "hint";
+
 export type Diagnostic = {
   file: string;
   line: number;
   column: number;
-  severity: "error" | "warning";
+  severity: DiagnosticSeverity;
   message: string;
+  source?: "typst" | "tinymist";
 };
 
 export type CompileResult = {
@@ -15,6 +18,12 @@ export type CompileResult = {
   diagnostics: Diagnostic[];
   elapsedMs: number;
 };
+
+export type TinymistInfo = { version: string; typstVersion: string | null };
+
+export type CompilerInfo = { typstVersion: string; tinymist: TinymistInfo | null };
+
+export type LintEvent = { version: number; diagnostics: Diagnostic[] };
 
 async function readError(response: Response) {
   const body = await response.json().catch(() => ({}));
@@ -32,10 +41,35 @@ export async function compile(source: string, signal?: AbortSignal, known: strin
   return response.json();
 }
 
-export async function compilerInfo(): Promise<{ typstVersion: string }> {
+export async function compilerInfo(): Promise<CompilerInfo> {
   const response = await fetch("/api/info");
   if (!response.ok) throw new Error(await readError(response));
   return response.json();
+}
+
+export async function sendLint(sessionId: string, source: string, version: number) {
+  const response = await fetch("/api/lint", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, source, version }),
+  });
+  if (!response.ok) throw new Error(await readError(response));
+}
+
+export function subscribeLint(sessionId: string, onEvent: (event: LintEvent) => void) {
+  const source = new EventSource(`/api/lint/stream?session=${encodeURIComponent(sessionId)}`);
+  const handler = (event: MessageEvent) => {
+    try {
+      onEvent(JSON.parse(event.data) as LintEvent);
+    } catch {
+      // Ignore malformed events; the next one can still be applied.
+    }
+  };
+  source.addEventListener("diagnostics", handler as EventListener);
+  return () => {
+    source.removeEventListener("diagnostics", handler as EventListener);
+    source.close();
+  };
 }
 
 export async function exportDocument(source: string, format: "pdf" | "png" | "svg") {

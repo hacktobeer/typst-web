@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { EditorView } from "@codemirror/view";
 import { redo, selectAll, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
@@ -10,7 +10,7 @@ import { defaultSettings, type EditorSettings } from "./lib/settings";
 import TopBar from "./components/TopBar";
 import { EditorToolbar, PreviewToolbar } from "./components/Toolbars";
 import type { MenuEntry } from "./components/Menu";
-import { compile, compilerInfo, exportDocument, type Diagnostic, type Page } from "./lib/api";
+import { compile, compilerInfo, exportDocument, sendLint, subscribeLint, type Diagnostic, type Page, type TinymistInfo } from "./lib/api";
 import { applyCommand, type FormatCommand, insertFont } from "./editor/commands";
 import { copyShareLink, readShareHash } from "./lib/share";
 import { sample } from "./sample";
@@ -61,6 +61,8 @@ export default function App() {
   const [status, setStatus] = useState<"idle" | "compiling">("compiling");
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState("…");
+  const [tinymist, setTinymist] = useState<TinymistInfo | null>(null);
+  const [lintDiagnostics, setLintDiagnostics] = useState<Diagnostic[]>([]);
   const [elapsed, setElapsed] = useState<number | null>(null);
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -84,6 +86,12 @@ export default function App() {
   const workspace = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
+  const lintSession = useRef<string>(
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `lint-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
+  const lintVersion = useRef(0);
 
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
 
@@ -136,7 +144,10 @@ export default function App() {
 
   useEffect(() => {
     compilerInfo()
-      .then((info) => setVersion(info.typstVersion))
+      .then((info) => {
+        setVersion(info.typstVersion);
+        setTinymist(info.tinymist);
+      })
       .catch(() => setVersion("unavailable"));
   }, []);
 
@@ -185,7 +196,20 @@ export default function App() {
     };
   }, [source]);
 
-  const errors = diagnostics.filter((item) => item.severity === "error");
+  const mergedDiagnostics = useMemo(() => {
+    const merged = new Map<string, Diagnostic>();
+    for (const diagnostic of diagnostics) {
+      const key = `${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
+      merged.set(key, { ...diagnostic, source: "typst" });
+    }
+    for (const diagnostic of lintDiagnostics) {
+      const key = `${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
+      if (!merged.has(key)) merged.set(key, diagnostic);
+    }
+    return [...merged.values()].sort((a, b) => a.line - b.line || a.column - b.column);
+  }, [diagnostics, lintDiagnostics]);
+
+  const errors = mergedDiagnostics.filter((item) => item.severity === "error");
   const compileStatus = status === "compiling" ? "compiling" : error || errors.length ? "error" : "ready";
 
   const notify = useCallback((message: string) => {
@@ -193,6 +217,28 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  useEffect(() => {
+    if (!tinymist) return;
+    return subscribeLint(lintSession.current, (event) => {
+      if (event.version < lintVersion.current) return;
+      setLintDiagnostics(event.diagnostics);
+    });
+  }, [tinymist]);
+
+  useEffect(() => {
+    if (!tinymist) return;
+    const timer = window.setTimeout(() => {
+      lintVersion.current += 1;
+      setLintDiagnostics([]);
+      void sendLint(lintSession.current, source, lintVersion.current).catch(() => {
+        setTinymist(null);
+        setLintDiagnostics([]);
+        notify("Tinymist linting is unavailable.");
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [source, tinymist, notify]);
 
   const handleSourceChange = useCallback((next: string) => {
     allowSave.current = true;
@@ -483,9 +529,10 @@ export default function App() {
               panel={panel}
               source={source}
               title={title}
-              diagnostics={diagnostics}
+              diagnostics={mergedDiagnostics}
               settings={settings}
               version={version}
+              tinymist={tinymist}
               onClose={() => setPanel(null)}
               onJump={jumpTo}
               onSettings={updateSettings}
@@ -509,7 +556,7 @@ export default function App() {
               )}
               <EditorPane
                 initialSource={source}
-                diagnostics={diagnostics}
+                diagnostics={mergedDiagnostics}
                 wrap={settings.wrap}
                 lineNumbers={settings.lineNumbers}
                 vimMode={settings.vim}
