@@ -210,3 +210,35 @@ test("--data exposes only .typ files and reads them", async () => {
   const missing = await request("/api/file?path=missing.typ");
   assert.equal(missing.status, 404);
 });
+
+test("PUT /api/file saves a file inside the data root", async () => {
+  const saved = await request("/api/file?path=notes.typ", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: "= Saved notes\n" }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(JSON.parse((await request("/api/file?path=notes.typ")).body).content, "= Saved notes\n");
+
+  const nested = await request("/api/file?path=sub%2Fsaved.typ", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: "= Nested\n" }),
+  });
+  assert.equal(nested.status, 200);
+  assert.equal(JSON.parse((await request("/api/file?path=sub%2Fsaved.typ")).body).content, "= Nested\n");
+
+  const outside = await request("/api/file?path=..%2Foutside.typ", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: "nope" }),
+  });
+  assert.equal(outside.status, 400);
+
+  const text = await request("/api/file?path=skip.txt", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content: "nope" }),
+  });
+  assert.equal(text.status, 400);
+});

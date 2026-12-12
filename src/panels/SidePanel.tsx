@@ -16,6 +16,7 @@ type Props = {
   activePath: string | null;
   onOpenFile: (path: string) => void;
   onRefreshFiles: () => void;
+  onSaveFile: () => void;
   diagnostics: Diagnostic[];
   settings: EditorSettings;
   version: string;
@@ -51,6 +52,7 @@ export default function SidePanel(props: Props) {
             activePath={props.activePath}
             onOpen={props.onOpenFile}
             onRefresh={props.onRefreshFiles}
+            onSave={props.onSaveFile}
             onNew={props.onNew}
             onUpload={props.onUpload}
           />

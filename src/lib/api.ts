@@ -57,6 +57,16 @@ export async function readProjectFile(path: string): Promise<ProjectFile> {
   return response.json();
 }
 
+export async function saveProjectFile(path: string, content: string): Promise<{ path: string }> {
+  const response = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
+
 export async function compilerInfo(): Promise<CompilerInfo> {
   const response = await fetch("/api/info");
   if (!response.ok) throw new Error(await readError(response));

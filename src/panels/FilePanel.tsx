@@ -6,11 +6,12 @@ type Props = {
   activePath: string | null;
   onOpen: (path: string) => void;
   onRefresh: () => void;
+  onSave: () => void;
   onNew: () => void;
   onUpload: () => void;
 };
 
-export default function FilePanel({ root, files, activePath, onOpen, onRefresh, onNew, onUpload }: Props) {
+export default function FilePanel({ root, files, activePath, onOpen, onRefresh, onSave, onNew, onUpload }: Props) {
   return (
     <div className="panel-stack">
       <div className="file-root" title={root}>
@@ -37,6 +38,7 @@ export default function FilePanel({ root, files, activePath, onOpen, onRefresh, 
       <div className="panel-actions">
         <button type="button" className="panel-button" onClick={onNew}>New file</button>
         <button type="button" className="panel-button" onClick={onUpload}>Upload file</button>
+        <button type="button" className="panel-button" onClick={onSave}>Save</button>
         <button type="button" className="panel-button" onClick={onRefresh}>Refresh</button>
       </div>
       <p className="panel-note">

@@ -92,6 +92,16 @@ async function run() {
 
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+A");
+    await page.keyboard.type("= Notes file\n\nSaved from the browser.\n");
+    await page.keyboard.press("Control+S");
+    await page.waitForSelector(".toast");
+    assert.match(await page.locator(".toast").innerText(), /saved/i);
+    await page.waitForTimeout(500);
+    assert.match(readFileSync(path.join(dataRoot, "notes.typ"), "utf8"), /Saved from the browser/);
+    console.log("ok file save");
+
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
     await page.keyboard.type("#undefined_fn()");
     await page.waitForSelector(".compile-status.error", { timeout: 15000 });
     assert.equal(await page.locator(".rail:not(.rail-mobile) .rail-badge").innerText(), "1");

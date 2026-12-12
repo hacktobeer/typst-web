@@ -86,6 +86,7 @@ TYPST_WEB_DATA=/path/to/project npm run dev
 
 If neither is set, the server uses `./data`, which is ignored by git. The
 **Files** panel lists `.typ` files under that folder; click one to open it.
+Use **Save** in the Files panel or <kbd>Ctrl-S</kbd> to write the active file back.
 Only the configured folder is listed, and only `.typ` files are exposed.
 
 ## Live linting (optional)
@@ -122,8 +123,8 @@ errors appear at once.
 - Compiler diagnostics as squiggles, an issues badge and an issues panel with
   click-to-line.
 - Optional live Tinymist linting with source badges in the Issues panel.
-- File opener for a server-side data folder, plus outline, search and settings
-  panels.
+- File opener and file save for a server-side data folder, plus outline, search
+  and settings panels.
 - Light, dark and system themes, persisted in the browser.
 - PDF, PNG and SVG export; multi-page PNG/SVG exports are served as a ZIP.
 - Local persistence and share links that encode the document in the URL hash.

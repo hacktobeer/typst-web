@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,4 +78,22 @@ export async function readTypFile(relative) {
   if (!info.isFile()) throw fileError(400, "Not a file.");
   if (info.size > MAX_FILE_BYTES) throw fileError(413, "File is larger than 2 MB.");
   return { path: clean, content: await readFile(absolute, "utf8") };
+}
+
+export async function writeTypFile(relative, content) {
+  const { absolute, relative: clean } = safePath(relative);
+  if (!clean.toLowerCase().endsWith(".typ")) throw fileError(400, "Only .typ files can be saved.");
+  if (typeof content !== "string") throw fileError(400, "Expected file content.");
+  if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) throw fileError(413, "File is larger than 2 MB.");
+
+  await mkdir(path.dirname(absolute), { recursive: true });
+  const temporary = `${absolute}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    await writeFile(temporary, content, "utf8");
+    await rename(temporary, absolute);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+  return { path: clean };
 }

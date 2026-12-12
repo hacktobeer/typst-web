@@ -10,7 +10,7 @@ import { defaultSettings, type EditorSettings } from "./lib/settings";
 import TopBar from "./components/TopBar";
 import { EditorToolbar, PreviewToolbar } from "./components/Toolbars";
 import type { MenuEntry } from "./components/Menu";
-import { compile, compilerInfo, exportDocument, listProjectFiles, readProjectFile, sendLint, subscribeLint, type Diagnostic, type Page, type TinymistInfo } from "./lib/api";
+import { compile, compilerInfo, exportDocument, listProjectFiles, readProjectFile, saveProjectFile, sendLint, subscribeLint, type Diagnostic, type Page, type TinymistInfo } from "./lib/api";
 import { applyCommand, type FormatCommand, insertFont } from "./editor/commands";
 import { copyShareLink, readShareHash } from "./lib/share";
 import { sample } from "./sample";
@@ -331,6 +331,29 @@ export default function App() {
   const command = (value: FormatCommand) => runView((view) => applyCommand(view, value));
   const font = (value: string) => runView((view) => insertFont(view, value));
 
+  const saveActive = useCallback(async () => {
+    let path = activePathRef.current;
+    if (!path) {
+      const entered = window.prompt("Save as", "main.typ");
+      if (!entered) return;
+      path = entered.trim();
+      if (!path) return;
+      if (!path.toLowerCase().endsWith(".typ")) path += ".typ";
+    }
+    try {
+      await saveProjectFile(path, source);
+      drafts.current[path] = source;
+      if (activePathRef.current !== path) {
+        setActivePath(path);
+        setTitle(path);
+      }
+      await refreshFiles();
+      notify("File saved");
+    } catch (reason) {
+      notify(reason instanceof Error ? reason.message : "Could not save file.");
+    }
+  }, [source, notify, refreshFiles]);
+
   const exportAs = async (format: "pdf" | "png" | "svg") => {
     if (exporting) return;
     setExporting(true);
@@ -413,9 +436,12 @@ export default function App() {
   keyboard.current = (event) => {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
-    if (mod && key === "s") {
+    if (mod && event.shiftKey && key === "s") {
       event.preventDefault();
       void exportAs("pdf");
+    } else if (mod && key === "s") {
+      event.preventDefault();
+      void saveActive();
     } else if (mod && event.shiftKey && key === "n") {
       event.preventDefault();
       newFile();
@@ -444,6 +470,7 @@ export default function App() {
     { label: "New file", shortcut: "Shift-Ctrl-N", onClick: newFile },
     { label: "Upload file", shortcut: "Ctrl-O", onClick: upload },
     { label: "Rename file", shortcut: "F2", onClick: () => setRenameRequest((value) => value + 1) },
+    { label: "Save file", shortcut: "Ctrl-S", onClick: () => void saveActive() },
     { label: "Package project", pro: true, disabled: true },
     { kind: "separator" },
     { label: "Quick export PDF", shortcut: "Shift-Ctrl-S", onClick: () => void exportAs("pdf") },
@@ -574,6 +601,7 @@ export default function App() {
               activePath={activePath}
               onOpenFile={(path) => void openFile(path)}
               onRefreshFiles={() => void refreshFiles()}
+              onSaveFile={() => void saveActive()}
               diagnostics={mergedDiagnostics}
               settings={settings}
               version={version}
