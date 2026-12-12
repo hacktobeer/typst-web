@@ -33,6 +33,39 @@ npm start
 Open <http://127.0.0.1:3000>. The server binds to localhost by default.
 Override with `HOST` and `PORT`, and the compiler executable with `TYPST`.
 
+### Ports
+
+The frontend and API share one port.
+
+Dev server:
+
+```sh
+npm run dev -- --port 4000
+```
+
+Add `--strictPort` to fail instead of choosing the next free port, or set an
+explicit host:
+
+```sh
+npm run dev -- --host 127.0.0.1 --port 4000 --strictPort
+```
+
+Production:
+
+```sh
+npm run build
+PORT=8080 npm start
+```
+
+With a custom host:
+
+```sh
+HOST=0.0.0.0 PORT=8080 npm start
+```
+
+Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
+`npm start`. Keep the host on localhost unless the compiler server is isolated.
+
 ## Features
 
 - Live SVG preview with fit/zoom controls, multi-page scrolling and last-good
@@ -84,3 +117,6 @@ The E2E test uses `playwright-core` and an installed Chromium. Set
   available.
 - `@preview` packages need network access on their first compile.
 
+## License
+
+MIT. See [LICENSE](./LICENSE).
