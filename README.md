@@ -1,0 +1,86 @@
+# typst-web
+
+A local web interface for typst.
+It wraps the installed `typst` compiler in a small Node server and renders the
+compiled pages in a React + CodeMirror 6 editor.
+
+## Requirements
+
+- Node.js 20 or newer (tested on Node 26)
+- `typst` 0.15.x on `PATH`
+
+```sh
+typst --version
+node --version
+```
+
+## Run
+
+```sh
+npm install
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>.
+
+For a production build:
+
+```sh
+npm run build
+npm start
+```
+
+Open <http://127.0.0.1:3000>. The server binds to localhost by default.
+Override with `HOST` and `PORT`, and the compiler executable with `TYPST`.
+
+## Features
+
+- Live SVG preview with fit/zoom controls, multi-page scrolling and last-good
+  output while the document has errors.
+- CodeMirror editor with Typst 0.15 highlighting, autocomplete, indentation,
+  folding, syntax lint and optional Vim mode.
+- Compiler diagnostics as squiggles, an issues badge and an issues panel with
+  click-to-line.
+- File, outline, search and settings panels.
+- Light, dark and system themes, persisted in the browser.
+- PDF, PNG and SVG export; multi-page PNG/SVG exports are served as a ZIP.
+- Local persistence and share links that encode the document in the URL hash.
+
+## Architecture
+
+```
+React + CodeMirror 6 + SVG preview
+        │  HTTP JSON
+        ▼
+Node server  ──spawn──►  typst 0.15.1
+```
+
+The server compiles each request in a fresh temp directory:
+
+```sh
+typst compile --diagnostic-format short --root <tmp> main.typ 'page-{0p}.svg'
+```
+
+and returns the pages plus parsed diagnostics. `/api/export` recompiles to
+PDF/PNG/SVG. The temp directory is always removed after the request.
+
+## Tests
+
+```sh
+npm test          # compiler, diagnostics, sandbox and export tests
+npm run test:e2e  # builds, starts the production server and drives Chromium
+```
+
+The E2E test uses `playwright-core` and an installed Chromium. Set
+`CHROME_PATH` if the browser is not in the Playwright cache.
+
+## Known limits
+
+- Single-file document; no accounts, collaboration, templates.
+- Preview pages are SVG images: document links and text selection are not
+  interactive.
+- Share links use base64; very large documents may exceed browser URL limits.
+- Scroll-on-type, hover documentation and compiler version switching are not
+  available.
+- `@preview` packages need network access on their first compile.
+

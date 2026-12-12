@@ -1,0 +1,53 @@
+import type { Panel } from "../components/Rail";
+import type { Diagnostic } from "../lib/api";
+import type { EditorSettings } from "../lib/settings";
+import FilePanel from "./FilePanel";
+import IssuesPanel from "./IssuesPanel";
+import OutlinePanel from "./OutlinePanel";
+import SearchPanel from "./SearchPanel";
+import SettingsPanel from "./SettingsPanel";
+
+type Props = {
+  panel: Panel;
+  source: string;
+  title: string;
+  diagnostics: Diagnostic[];
+  settings: EditorSettings;
+  version: string;
+  onClose: () => void;
+  onJump: (line: number, column?: number) => void;
+  onSettings: (patch: Partial<EditorSettings>) => void;
+  onNew: () => void;
+  onUpload: () => void;
+};
+
+const titles: Record<Panel, string> = {
+  file: "Files",
+  search: "Search",
+  outline: "Outline",
+  issues: "Issues",
+  settings: "Settings",
+};
+
+export default function SidePanel(props: Props) {
+  const { panel, onClose } = props;
+  return (
+    <aside className="side-panel">
+      <header className="side-panel-header">
+        <span>{titles[panel]}</span>
+        <button type="button" className="panel-close" onClick={onClose} aria-label="Close panel">×</button>
+      </header>
+      <div className="side-panel-body">
+        {panel === "file" && (
+          <FilePanel title={props.title} onNew={props.onNew} onUpload={props.onUpload} onSelect={() => undefined} />
+        )}
+        {panel === "outline" && <OutlinePanel source={props.source} onJump={props.onJump} />}
+        {panel === "issues" && <IssuesPanel diagnostics={props.diagnostics} onJump={props.onJump} />}
+        {panel === "search" && <SearchPanel source={props.source} onJump={props.onJump} />}
+        {panel === "settings" && (
+          <SettingsPanel settings={props.settings} version={props.version} onChange={props.onSettings} />
+        )}
+      </div>
+    </aside>
+  );
+}
