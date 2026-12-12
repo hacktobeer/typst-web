@@ -54,9 +54,10 @@ function prefixLines(view: EditorView, prefix: string, toggle = false) {
   }
   for (let number = start; number <= end; number += 1) {
     const line = view.state.doc.line(number);
+    const has = line.text.startsWith(prefix);
     if (toggle && already) {
-      if (line.text.startsWith(prefix)) changes.push({ from: line.from, to: line.from + prefix.length, insert: "" });
-    } else {
+      if (has) changes.push({ from: line.from, to: line.from + prefix.length, insert: "" });
+    } else if (!has) {
       changes.push({ from: line.from, insert: prefix });
     }
   }
@@ -93,8 +94,3 @@ export function insertFont(view: EditorView, font: string) {
   wrap(view, `#text(font: "${font}")[`, "]", "text");
 }
 
-export function insertText(view: EditorView, text: string) {
-  const { from, to } = selection(view);
-  view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
-  view.focus();
-}

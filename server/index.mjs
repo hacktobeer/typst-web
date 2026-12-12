@@ -42,6 +42,10 @@ createServer(async (req, res) => {
     try {
       if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
     } catch {
+      if (path.extname(pathname) || pathname.startsWith("/assets/")) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
       file = path.join(dist, "index.html");
     }
     try {

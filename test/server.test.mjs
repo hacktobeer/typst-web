@@ -101,3 +101,8 @@ test("API rejects non-JSON and foreign origins", async () => {
   assert.equal(sameOrigin.status, 200);
   assert.match(sameOrigin.body, /<svg/);
 });
+
+test("missing assets return 404 instead of the app HTML", async () => {
+  const missing = await request("/assets/missing.js");
+  assert.equal(missing.status, 404);
+});

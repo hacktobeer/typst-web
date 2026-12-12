@@ -20,6 +20,15 @@ type ViewMode = "both" | "editor" | "preview";
 type Orientation = "vertical" | "horizontal";
 
 const SPEED = 0.1;
+const MAX_UPLOAD = 2 * 1024 * 1024;
+
+function readTheme(): Theme {
+  try {
+    return (localStorage.getItem("typst-web-theme") as Theme | null) ?? "light";
+  } catch {
+    return "light";
+  }
+}
 
 type Persisted = {
   source?: string;
@@ -53,7 +62,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState("…");
   const [elapsed, setElapsed] = useState<number | null>(null);
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("typst-web-theme") as Theme | null) ?? "light");
+  const [theme, setTheme] = useState<Theme>(readTheme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [panel, setPanel] = useState<Panel | null>(persisted?.panel ?? null);
   const [showToolbar, setShowToolbar] = useState(persisted?.showToolbar ?? true);
@@ -70,6 +79,7 @@ export default function App() {
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const allowSave = useRef(!shared);
+  const pageCache = useRef(new Map<string, Page>());
   const editorView = useRef<EditorView | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -86,7 +96,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme;
-    localStorage.setItem("typst-web-theme", theme);
+    try {
+      localStorage.setItem("typst-web-theme", theme);
+    } catch {
+      // Storage can be blocked or full; the in-memory theme still works.
+    }
   }, [resolvedTheme, theme]);
 
   useEffect(() => {
@@ -141,12 +155,22 @@ export default function App() {
     setStatus("compiling");
     const timer = window.setTimeout(async () => {
       try {
-        const result = await compile(source, controller.signal);
+        const result = await compile(source, controller.signal, [...pageCache.current.keys()]);
         if (controller.signal.aborted) return;
         setDiagnostics(result.diagnostics);
         setElapsed(result.elapsedMs);
         const firstError = result.diagnostics.find((item) => item.severity === "error");
-        if (!firstError && result.pages.length > 0) setPages(result.pages);
+        if (!firstError) {
+          const merged: Page[] = result.pages.flatMap((page) => {
+            if (page.svg) return [{ ...page, svg: page.svg }];
+            const cached = pageCache.current.get(page.hash);
+            return cached ? [{ ...cached, ...page, svg: cached.svg }] : [];
+          });
+          if (merged.length > 0) {
+            pageCache.current = new Map(merged.map((page) => [page.hash, page]));
+            setPages(merged);
+          }
+        }
         setError(firstError?.message ?? null);
       } catch (reason) {
         if (controller.signal.aborted) return;
@@ -162,7 +186,7 @@ export default function App() {
   }, [source]);
 
   const errors = diagnostics.filter((item) => item.severity === "error");
-  const compileStatus = status === "compiling" ? "compiling" : errors.length ? "error" : "ready";
+  const compileStatus = status === "compiling" ? "compiling" : error || errors.length ? "error" : "ready";
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -187,7 +211,10 @@ export default function App() {
     setSource(text);
   };
 
+  const canReplace = () => source === sample || window.confirm("Replace the current document?");
+
   const newFile = () => {
+    if (!canReplace()) return;
     setDoc(sample);
     setTitle("Typst Playground");
     setDiagnostics([]);
@@ -200,6 +227,11 @@ export default function App() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > MAX_UPLOAD) {
+      notify("File is larger than 2 MB.");
+      return;
+    }
+    if (!canReplace()) return;
     const text = await file.text();
     setDoc(text);
     setTitle(file.name.replace(/\.typ$/i, ""));

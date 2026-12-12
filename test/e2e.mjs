@@ -59,6 +59,11 @@ async function run() {
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   const page = await context.newPage();
   const errors = [];
+  let dialogs = 0;
+  page.on("dialog", (dialog) => {
+    dialogs += 1;
+    void dialog.accept();
+  });
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -86,10 +91,22 @@ async function run() {
     await page.locator(".panel-close").click();
     console.log("ok 3/9 issues panel");
 
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("= Heading\nplain");
+    await page.keyboard.press("Control+A");
+    await page.locator('[aria-label="Change heading levels"]').click();
+    const mixed = await page.locator(".cm-content").innerText();
+    assert.match(mixed, /= Heading/);
+    assert.match(mixed, /= plain/);
+    assert.ok(!mixed.includes("= ="));
+    console.log("ok mixed formatting");
+
     await page.getByRole("button", { name: "File", exact: true }).click();
     await page.locator(".menu-item", { hasText: "New file" }).click();
     await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
     assert.ok((await page.locator(".paper img").count()) >= 1);
+    assert.ok(dialogs >= 1, "new file should confirm replacing the document");
     console.log("ok 4/9 new file");
 
     await page.getByRole("button", { name: "View", exact: true }).click();
@@ -101,8 +118,21 @@ async function run() {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
     console.log("ok 5/9 theme persistence");
 
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("role")), "menuitem");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".side-panel");
+    assert.match(await page.locator(".side-panel-header").innerText(), /Search/);
+    await page.locator(".panel-close").click();
+    console.log("ok keyboard menu");
+
     await page.locator('.rail:not(.rail-mobile) [aria-label="Open settings"]').click();
-    await page.locator(".setting-input.number").fill("15");
+    const fontSize = page.locator(".setting-input.number");
+    await fontSize.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("15", { delay: 50 });
+    await fontSize.press("Enter");
     await page.waitForFunction(
       () => getComputedStyle(document.querySelector(".app")).getPropertyValue("--editor-font-size").trim() === "15px",
     );
@@ -150,7 +180,33 @@ async function run() {
     await page.waitForFunction(() => document.querySelector(".title-button")?.textContent?.trim() === "uploaded");
     await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
     assert.match(await page.locator(".cm-content").innerText(), /Uploaded/);
+    assert.ok(dialogs >= 2, "upload should confirm replacing the document");
     console.log("ok 9/9 upload file");
+
+    await page.setInputFiles('input[type="file"]', {
+      name: "big.typ",
+      mimeType: "text/plain",
+      buffer: Buffer.alloc(2 * 1024 * 1024 + 1, 97),
+    });
+    await page.waitForSelector(".toast");
+    assert.match(await page.locator(".toast").innerText(), /2 MB/);
+    assert.match(await page.locator(".cm-content").innerText(), /Uploaded/);
+    console.log("ok upload size limit");
+
+    const errorsBeforeFailure = errors.length;
+    await page.route("**/api/compile", (route) => route.abort());
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("= failed");
+    await page.waitForSelector(".compile-status.error", { timeout: 10000 });
+    assert.ok(!(await page.locator(".compile-status").getAttribute("title") || "").startsWith("Ready"));
+    await page.unroute("**/api/compile");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("= recovered");
+    await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
+    errors.splice(errorsBeforeFailure);
+    console.log("ok failed compile status");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(500);

@@ -154,22 +154,6 @@ export function CommentIcon({ size = 18 }: IconProps) {
   );
 }
 
-export function ListIcon({ size = 18 }: IconProps) {
-  return (
-    <svg {...base} width={size} height={size}>
-      <path d="M4 5h.1M4 10h.1M4 15h.1M7 5h9M7 10h9M7 15h9" />
-    </svg>
-  );
-}
-
-export function EnumIcon({ size = 18 }: IconProps) {
-  return (
-    <svg {...base} width={size} height={size}>
-      <path d="M3.2 4.2h1v3M3 7.2h1.6M6.4 6.4h10M6.4 10.4h10M6.4 14.4h10M3 13.6c0-1 .8-1.4 1.4-.9.6.5.2 1.2-.3 1.7-.4.4-.8.7-1.1 1h2" />
-    </svg>
-  );
-}
-
 export function FitIcon({ size = 18 }: IconProps) {
   return (
     <svg {...base} width={size} height={size}>

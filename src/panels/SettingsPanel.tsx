@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { fontChoices, type EditorSettings } from "../lib/settings";
 
 type Props = {
@@ -7,6 +8,27 @@ type Props = {
 };
 
 export default function SettingsPanel({ settings, version, onChange }: Props) {
+  const [fontSize, setFontSize] = useState(String(settings.fontSize));
+
+  useEffect(() => {
+    setFontSize(String(settings.fontSize));
+  }, [settings.fontSize]);
+
+  const handleFontSize = (value: string) => {
+    setFontSize(value);
+    const parsed = Number(value);
+    if (Number.isInteger(parsed) && parsed >= 10 && parsed <= 24) {
+      onChange({ fontSize: parsed });
+    }
+  };
+
+  const commitFontSize = () => {
+    const parsed = Number(fontSize);
+    const next = Number.isFinite(parsed) ? Math.min(24, Math.max(10, Math.round(parsed))) : 13;
+    setFontSize(String(next));
+    if (next !== settings.fontSize) onChange({ fontSize: next });
+  };
+
   return (
     <div className="settings-panel">
       <section className="settings-section">
@@ -26,8 +48,12 @@ export default function SettingsPanel({ settings, version, onChange }: Props) {
             type="number"
             min={10}
             max={24}
-            value={settings.fontSize}
-            onChange={(event) => onChange({ fontSize: Math.min(24, Math.max(10, Number(event.target.value) || 13)) })}
+            value={fontSize}
+            onChange={(event) => handleFontSize(event.target.value)}
+            onBlur={commitFontSize}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
           />
         </label>
         <label className="setting-row">

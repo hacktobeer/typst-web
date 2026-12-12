@@ -69,3 +69,34 @@ test("exports a single SVG page", async () => {
 test("rejects unknown export formats", async () => {
   await assert.rejects(() => exportDocument("= Hello", "docx"), /Unsupported export format/);
 });
+
+test("omits unchanged page SVGs when a hash is known", async () => {
+  const first = await compileSvg("= Hello");
+  const hash = first.pages[0].hash;
+  assert.ok(hash);
+  const second = await compileSvg("= Hello", undefined, new Set([hash]));
+  assert.equal(second.pages[0].hash, hash);
+  assert.equal(second.pages[0].svg, undefined);
+});
+
+test("reports a missing compiler instead of an empty result", async () => {
+  const previous = process.env.TYPST;
+  process.env.TYPST = "typst-does-not-exist";
+  try {
+    const moduleUrl = `${new URL("../server/compile.mjs", import.meta.url).href}?missing=${Date.now()}`;
+    const module = await import(moduleUrl);
+    const result = await module.compileSvg("= Hello");
+    assert.equal(result.pages.length, 0);
+    assert.ok(result.diagnostics.some((item) => item.severity === "error" && /spawn|ENOENT|not found/i.test(item.message)));
+  } finally {
+    if (previous === undefined) delete process.env.TYPST;
+    else process.env.TYPST = previous;
+  }
+});
+
+test("an aborted compile stops without returning pages", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const result = await compileSvg("= Hello", controller.signal);
+  assert.equal(result.pages.length, 0);
+});

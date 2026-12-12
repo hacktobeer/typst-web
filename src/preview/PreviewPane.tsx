@@ -23,6 +23,7 @@ function clamp(value: number) {
 
 export default function PreviewPane({ pages, compiling, zoom, onScale }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
+  const urlCache = useRef(new Map<string, string>());
   const [size, setSize] = useState({ width: 0, height: 0 });
 
   useLayoutEffect(() => {
@@ -55,11 +56,27 @@ export default function PreviewPane({ pages, compiling, zoom, onScale }: Props) 
     onScale(scale);
   }, [scale, onScale]);
 
-  const urls = useMemo(
-    () => pages.map((page) => URL.createObjectURL(new Blob([page.svg], { type: "image/svg+xml" }))),
-    [pages],
+  const urls = useMemo(() => {
+    const current = new Map<string, string>();
+    for (const page of pages) {
+      let url = urlCache.current.get(page.hash);
+      if (!url) url = URL.createObjectURL(new Blob([page.svg], { type: "image/svg+xml" }));
+      current.set(page.hash, url);
+    }
+    for (const [hash, url] of urlCache.current) {
+      if (!current.has(hash)) URL.revokeObjectURL(url);
+    }
+    urlCache.current = current;
+    return current;
+  }, [pages]);
+
+  useEffect(
+    () => () => {
+      for (const url of urlCache.current.values()) URL.revokeObjectURL(url);
+      urlCache.current.clear();
+    },
+    [],
   );
-  useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
 
   return (
     <div className="preview-scroll" ref={scroll}>
@@ -73,7 +90,7 @@ export default function PreviewPane({ pages, compiling, zoom, onScale }: Props) 
               key={index}
               style={{ width: `${page.width * (96 / 72) * scale}px` }}
             >
-              <img src={urls[index]} alt={`Page ${index + 1}`} draggable={false} />
+              <img src={urls.get(page.hash)} alt={`Page ${index + 1}`} draggable={false} />
             </div>
           ))
         )}

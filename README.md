@@ -8,7 +8,7 @@ compiled pages in a React + CodeMirror 6 editor.
 
 ## Requirements
 
-- Node.js 20 or newer (tested on Node 26)
+- Node.js 20.19+ or 22.12+ (tested on Node 26)
 - `typst` 0.15.x on `PATH`
 
 ```sh

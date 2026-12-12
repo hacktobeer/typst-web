@@ -28,6 +28,7 @@ function readBody(req) {
 }
 
 function sendJson(res, status, value) {
+  if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(value);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(body);
@@ -50,26 +51,50 @@ function assertAllowedPost(req) {
   }
 }
 
-async function getSource(req) {
+async function getBody(req) {
   assertAllowedPost(req);
   const body = await readBody(req);
   const parsed = JSON.parse(body || "{}");
   if (typeof parsed.source !== "string") throw new Error("Expected a source string.");
-  return parsed.source;
+  const known = Array.isArray(parsed.known)
+    ? parsed.known.filter((value) => typeof value === "string").slice(0, 1000)
+    : [];
+  return { source: parsed.source, known };
+}
+
+function abortFor(req, res) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const onClose = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  req.on("aborted", abort);
+  res.on("close", onClose);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      req.off("aborted", abort);
+      res.off("close", onClose);
+    },
+  };
 }
 
 export async function handleApi(req, res) {
   const url = new URL(req.url || "/", "http://localhost");
+  const request = abortFor(req, res);
   try {
     if (req.method === "GET" && url.pathname === "/api/info") {
       return sendJson(res, 200, { typstVersion: await typstVersion() });
     }
     if (req.method === "POST" && url.pathname === "/api/compile") {
-      return sendJson(res, 200, await compileSvg(await getSource(req)));
+      const { source, known } = await getBody(req);
+      return sendJson(res, 200, await compileSvg(source, request.signal, new Set(known)));
     }
     if (req.method === "POST" && url.pathname === "/api/export") {
       const format = url.searchParams.get("format") || "pdf";
-      const file = await exportDocument(await getSource(req), format);
+      const { source } = await getBody(req);
+      const file = await exportDocument(source, format, request.signal);
+      if (res.writableEnded || res.destroyed) return;
       res.writeHead(200, {
         "Content-Type": file.contentType,
         "Content-Disposition": `attachment; filename="${file.filename}"`,
@@ -80,5 +105,7 @@ export async function handleApi(req, res) {
     sendJson(res, 404, { error: "Not found." });
   } catch (error) {
     sendJson(res, error.status || 400, { error: error.message, diagnostics: error.diagnostics || [] });
+  } finally {
+    request.dispose();
   }
 }

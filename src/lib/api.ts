@@ -1,4 +1,6 @@
-export type Page = { svg: string; width: number; height: number };
+export type Page = { hash: string; svg: string; width: number; height: number };
+
+export type ServerPage = { hash: string; svg?: string; width: number; height: number };
 
 export type Diagnostic = {
   file: string;
@@ -9,7 +11,7 @@ export type Diagnostic = {
 };
 
 export type CompileResult = {
-  pages: Page[];
+  pages: ServerPage[];
   diagnostics: Diagnostic[];
   elapsedMs: number;
 };
@@ -19,11 +21,11 @@ async function readError(response: Response) {
   return body.error || response.statusText;
 }
 
-export async function compile(source: string, signal?: AbortSignal): Promise<CompileResult> {
+export async function compile(source: string, signal?: AbortSignal, known: string[] = []): Promise<CompileResult> {
   const response = await fetch("/api/compile", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source }),
+    body: JSON.stringify({ source, known }),
     signal,
   });
   if (!response.ok) throw new Error(await readError(response));

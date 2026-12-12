@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon } from "./icons";
 
 export type MenuEntry =
@@ -15,11 +15,55 @@ export type MenuEntry =
   | { kind: "separator" }
   | { kind: "label"; label: string };
 
-function MenuList({ items, onClose }: { items: MenuEntry[]; onClose: () => void }) {
+function MenuList({ items, onClose, autoFocus = false }: { items: MenuEntry[]; onClose: () => void; autoFocus?: boolean }) {
   const [openSubmenu, setOpenSubmenu] = useState<number | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
+    first?.focus();
+  }, [autoFocus]);
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const menuItems = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [],
+    );
+    if (menuItems.length === 0) return;
+    const current = menuItems.indexOf(document.activeElement as HTMLElement);
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      menuItems[(current + 1) % menuItems.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      menuItems[(current - 1 + menuItems.length) % menuItems.length]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      event.stopPropagation();
+      menuItems[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      event.stopPropagation();
+      menuItems[menuItems.length - 1]?.focus();
+    } else if (event.key === "Enter" || event.key === " ") {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.getAttribute("role") === "menuitem") {
+        event.preventDefault();
+        event.stopPropagation();
+        active.click();
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+  };
 
   return (
-    <div className="menu-popover" role="menu">
+    <div className="menu-popover" role="menu" ref={menuRef} onKeyDown={onKeyDown}>
       {items.map((item, index) => {
         if (item.kind === "separator") return <div className="menu-separator" key={index} />;
         if (item.kind === "label")
@@ -34,6 +78,7 @@ function MenuList({ items, onClose }: { items: MenuEntry[]; onClose: () => void 
           <div
             key={index}
             role="menuitem"
+            tabIndex={-1}
             aria-disabled={item.disabled || undefined}
             className={`menu-item${item.disabled ? " disabled" : ""}${hasSubmenu ? " has-submenu" : ""}`}
             onMouseEnter={() => setOpenSubmenu(hasSubmenu ? index : null)}
@@ -107,7 +152,7 @@ export default function MenuButton({ items, children, className = "", triggerCla
       >
         {children}
       </button>
-      {open && <MenuList items={items} onClose={() => setOpen(false)} />}
+      {open && <MenuList items={items} onClose={() => setOpen(false)} autoFocus />}
     </div>
   );
 }
