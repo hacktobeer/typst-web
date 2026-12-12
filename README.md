@@ -4,6 +4,8 @@ A local web interface for typst.
 It wraps the installed `typst` compiler in a small Node server and renders the
 compiled pages in a React + CodeMirror 6 editor.
 
+<img width="434" height="232" alt="typst-web-screenshot" src="https://github.com/user-attachments/assets/69afcfba-aa49-4c12-a48d-5c1934ed3a01" />
+
 ## Requirements
 
 - Node.js 20 or newer (tested on Node 26)
