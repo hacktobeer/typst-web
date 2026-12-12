@@ -81,6 +81,11 @@ before(async () => {
   await mkdir(path.join(dataRoot, ".hidden"), { recursive: true });
   await writeFile(path.join(dataRoot, "main.typ"), "= Main\n");
   await writeFile(path.join(dataRoot, "notes.typ"), "= Notes file\n");
+  await writeFile(path.join(dataRoot, "chapter.typ"), "#let greeting = [Hello from chapter]\n");
+  await writeFile(
+    path.join(dataRoot, "project-main.typ"),
+    "#import \"chapter.typ\": greeting\n= Project\n#greeting\n",
+  );
   await writeFile(path.join(dataRoot, "sub", "lib.typ"), "= Library\n");
   await writeFile(path.join(dataRoot, "skip.txt"), "not typst\n");
   await writeFile(path.join(dataRoot, ".hidden", "hidden.typ"), "hidden\n");
@@ -181,7 +186,7 @@ test("tinymist publishes live lint diagnostics over SSE", async (t) => {
   const post = await request("/api/lint", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId: session, source, version: 1 }),
+    body: JSON.stringify({ sessionId: session, entry: "main.typ", files: { "main.typ": source }, version: 1 }),
   });
   assert.equal(post.status, 202);
 
@@ -192,7 +197,7 @@ test("tinymist publishes live lint diagnostics over SSE", async (t) => {
 test("--data exposes only .typ files and reads them", async () => {
   const list = JSON.parse((await request("/api/files")).body);
   assert.equal(list.root, dataRoot);
-  assert.deepEqual(list.files, ["main.typ", "notes.typ", "sub/lib.typ"]);
+  assert.deepEqual(list.files, ["chapter.typ", "main.typ", "notes.typ", "project-main.typ", "sub/lib.typ"]);
 
   const notes = JSON.parse((await request("/api/file?path=notes.typ")).body);
   assert.equal(notes.path, "notes.typ");
@@ -241,4 +246,38 @@ test("PUT /api/file saves a file inside the data root", async () => {
     body: JSON.stringify({ content: "nope" }),
   });
   assert.equal(text.status, 400);
+});
+
+test("compile project resolves imports and uses open-file overrides", async () => {
+  const body = {
+    entry: "project-main.typ",
+    files: {
+      "project-main.typ": "#import \"chapter.typ\": greeting\n= Project\n#greeting\n",
+    },
+  };
+  const ok = await request("/api/compile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  assert.equal(ok.status, 200);
+  const okResult = JSON.parse(ok.body);
+  assert.ok(okResult.pages.length >= 1);
+  assert.equal(okResult.diagnostics.filter((item) => item.severity === "error").length, 0);
+
+  const broken = await request("/api/compile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...body,
+      files: { ...body.files, "chapter.typ": "#let greeting = missing_value\n" },
+    }),
+  });
+  assert.equal(broken.status, 200);
+  const brokenResult = JSON.parse(broken.body);
+  assert.ok(
+    brokenResult.diagnostics.some(
+      (item) => item.severity === "error" && item.file === "chapter.typ" && /unknown variable/.test(item.message),
+    ),
+  );
 });

@@ -13,7 +13,9 @@ export type Diagnostic = {
   source?: "typst" | "tinymist";
 };
 
-export type ProjectFiles = { root: string; files: string[] };
+export type ProjectListing = { root: string; files: string[] };
+
+export type ProjectContents = Record<string, string>;
 
 export type ProjectFile = { path: string; content: string };
 
@@ -34,18 +36,23 @@ async function readError(response: Response) {
   return body.error || response.statusText;
 }
 
-export async function compile(source: string, signal?: AbortSignal, known: string[] = []): Promise<CompileResult> {
+export async function compile(
+  entry: string,
+  files: ProjectContents,
+  signal?: AbortSignal,
+  known: string[] = [],
+): Promise<CompileResult> {
   const response = await fetch("/api/compile", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source, known }),
+    body: JSON.stringify({ entry, files, known }),
     signal,
   });
   if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }
 
-export async function listProjectFiles(): Promise<ProjectFiles> {
+export async function listProjectFiles(): Promise<ProjectListing> {
   const response = await fetch("/api/files");
   if (!response.ok) throw new Error(await readError(response));
   return response.json();
@@ -73,11 +80,11 @@ export async function compilerInfo(): Promise<CompilerInfo> {
   return response.json();
 }
 
-export async function sendLint(sessionId: string, source: string, version: number) {
+export async function sendLint(sessionId: string, entry: string, files: ProjectContents, version: number) {
   const response = await fetch("/api/lint", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, source, version }),
+    body: JSON.stringify({ sessionId, entry, files, version }),
   });
   if (!response.ok) throw new Error(await readError(response));
 }
@@ -98,11 +105,11 @@ export function subscribeLint(sessionId: string, onEvent: (event: LintEvent) => 
   };
 }
 
-export async function exportDocument(source: string, format: "pdf" | "png" | "svg") {
+export async function exportDocument(entry: string, files: ProjectContents, format: "pdf" | "png" | "svg") {
   const response = await fetch(`/api/export?format=${format}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source }),
+    body: JSON.stringify({ entry, files }),
   });
   if (!response.ok) throw new Error(await readError(response));
   const blob = await response.blob();

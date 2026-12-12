@@ -403,6 +403,14 @@ a { color: inherit; }
 }
 .submenu-slot .menu-popover { position: absolute; top: 0; left: 0; }
 
+.file-tabs { flex: 0 0 30px; display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--editor-bg); }
+.file-tab { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 10px; border-right: 1px solid var(--border); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.file-tab.active { color: var(--text); background: var(--active-line); }
+.file-tab-name { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.file-tab-close { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.file-tab-close:hover { background: var(--hover); color: var(--text); }
+.file-tab-dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+
 .editor-host { flex: 1; min-height: 0; }
 .editor-host .cm-editor { height: 100%; }
 .editor-host .cm-editor.cm-focused { outline: none; }

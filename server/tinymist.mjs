@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { copyProjectTo, writeProjectFile } from "./files.mjs";
 
 const BIN = process.env.TINYMIST || "tinymist";
 const DISABLED = process.env.TINYMIST_DISABLE === "1";
@@ -64,7 +65,8 @@ class TinymistSession {
     this.nextId = 1;
     this.opened = false;
     this.version = 0;
-    this.source = "";
+    this.entry = null;
+    this.files = {};
     this.lints = [];
     this.clients = new Set();
     this.closeTimer = null;
@@ -72,21 +74,26 @@ class TinymistSession {
     this.queue = Promise.resolve();
   }
 
-  async ensure(source) {
+  async ensure(entry, files) {
     if (this.shuttingDown) throw new Error("Tinymist session is closed.");
     if (this.child) return;
     if (!this.ready) {
-      this.ready = this.start(source).finally(() => {
+      this.ready = this.start(entry, files).finally(() => {
         this.ready = null;
       });
     }
     await this.ready;
   }
 
-  async start(source) {
+  async start(entry, files) {
     this.workspace = await mkdtemp(path.join(tmpdir(), "typst-web-lsp-"));
-    this.uri = pathToFileURL(path.join(this.workspace, "main.typ")).href;
-    await writeFile(path.join(this.workspace, "main.typ"), source, "utf8");
+    await copyProjectTo(this.workspace);
+    for (const [relative, content] of Object.entries(files)) {
+      await writeProjectFile(this.workspace, relative, content);
+    }
+    this.entry = entry;
+    this.files = files;
+    this.uri = pathToFileURL(path.join(this.workspace, entry)).href;
 
     const child = spawn(BIN, ["lsp"], {
       cwd: this.workspace,
@@ -223,7 +230,7 @@ class TinymistSession {
     const lints = (params.diagnostics ?? [])
       .filter((diagnostic) => diagnostic.source !== "typst")
       .map((diagnostic) => ({
-        file: "main.typ",
+        file: this.entry ?? "main.typ",
         line: (diagnostic.range?.start?.line ?? 0) + 1,
         column: (diagnostic.range?.start?.character ?? 0) + 1,
         severity:
@@ -265,37 +272,52 @@ class TinymistSession {
     this.closeTimer.unref?.();
   }
 
-  update(source, version) {
+  update(entry, files, version) {
     this.cancelClose();
-    this.queue = this.queue.catch(() => {}).then(() => this.applyUpdate(source, version));
+    this.queue = this.queue.catch(() => {}).then(() => this.applyUpdate(entry, files, version));
     return this.queue;
   }
 
-  async applyUpdate(source, version) {
-    await this.ensure(source);
-    if (this.opened && version <= this.version) return;
+  async applyUpdate(entry, files, version) {
+    await this.ensure(entry, files);
+    if (this.opened && entry === this.entry && version <= this.version) return;
 
     this.lints = [];
-    await writeFile(path.join(this.workspace, "main.typ"), source, "utf8");
+    for (const [relative, content] of Object.entries(files)) {
+      await writeProjectFile(this.workspace, relative, content);
+    }
+
+    if (this.opened && entry !== this.entry && this.uri) {
+      try {
+        this.notify("textDocument/didClose", { textDocument: { uri: this.uri } });
+      } catch {
+        // The process is gone.
+      }
+      this.opened = false;
+    }
+
+    this.entry = entry;
+    this.files = files;
+    this.uri = pathToFileURL(path.join(this.workspace, entry)).href;
+    const text = files[entry] ?? "";
 
     if (!this.opened) {
       this.notify("textDocument/didOpen", {
-        textDocument: { uri: this.uri, languageId: "typst", version, text: source },
+        textDocument: { uri: this.uri, languageId: "typst", version, text },
       });
       this.opened = true;
     } else {
       this.notify("textDocument/didChange", {
         textDocument: { uri: this.uri, version },
-        contentChanges: [{ text: source }],
+        contentChanges: [{ text }],
       });
     }
 
     this.notify("textDocument/didSave", {
       textDocument: { uri: this.uri },
-      text: source,
+      text,
     });
 
-    this.source = source;
     this.version = version;
   }
 
@@ -377,10 +399,10 @@ class LintService {
     return session;
   }
 
-  update(sessionId, source, version) {
+  update(sessionId, entry, files, version) {
     if (DISABLED) throw new Error("Tinymist is disabled.");
     if (!SESSION_ID.test(sessionId)) throw new Error("Invalid lint session.");
-    return this.getSession(sessionId).update(source, version);
+    return this.getSession(sessionId).update(entry, files, version);
   }
 
   subscribe(sessionId, req, res) {

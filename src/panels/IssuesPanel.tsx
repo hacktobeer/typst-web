@@ -1,6 +1,6 @@
 import type { Diagnostic } from "../lib/api";
 
-type Props = { diagnostics: Diagnostic[]; onJump: (line: number, column?: number) => void };
+type Props = { diagnostics: Diagnostic[]; onJump: (line: number, column?: number, file?: string) => void };
 
 export default function IssuesPanel({ diagnostics, onJump }: Props) {
   const errors = diagnostics.filter((item) => item.severity === "error").length;
@@ -34,7 +34,7 @@ export default function IssuesPanel({ diagnostics, onJump }: Props) {
             type="button"
             className="issue-row"
             key={`${diagnostic.line}-${diagnostic.column}-${index}`}
-            onClick={() => onJump(diagnostic.line, diagnostic.column)}
+            onClick={() => onJump(diagnostic.line, diagnostic.column, diagnostic.file)}
           >
             <span className={`severity-dot ${diagnostic.severity}`} />
             <span className="issue-body">

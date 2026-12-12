@@ -86,7 +86,10 @@ TYPST_WEB_DATA=/path/to/project npm run dev
 
 If neither is set, the server uses `./data`, which is ignored by git. The
 **Files** panel lists `.typ` files under that folder; click one to open it.
-Use **Save** in the Files panel or <kbd>Ctrl-S</kbd> to write the active file back.
+Open files appear as tabs above the editor. The active tab is the compile entry,
+and **Save** or <kbd>Ctrl-S</kbd> writes that file back. Imports work across
+open files and the rest of the data folder; unsaved open files override their
+on-disk versions for preview and linting.
 Only the configured folder is listed, and only `.typ` files are exposed.
 
 ## Live linting (optional)
@@ -121,10 +124,10 @@ errors appear at once.
 - CodeMirror editor with Typst 0.15 highlighting, autocomplete, indentation,
   folding, syntax lint and optional Vim mode.
 - Compiler diagnostics as squiggles, an issues badge and an issues panel with
-  click-to-line.
+  click-to-line, including diagnostics from imported files.
 - Optional live Tinymist linting with source badges in the Issues panel.
-- File opener and file save for a server-side data folder, plus outline, search
-  and settings panels.
+- Multi-file editing with open-file tabs, imports, save and click-through
+  diagnostics, plus outline, search and settings panels.
 - Light, dark and system themes, persisted in the browser.
 - PDF, PNG and SVG export; multi-page PNG/SVG exports are served as a ZIP.
 - Local persistence and share links that encode the document in the URL hash.
@@ -162,10 +165,11 @@ test and E2E check are skipped when `tinymist` is not installed.
 
 ## Known limits
 
-- Single-file document; no accounts, collaboration, templates.
+- One data folder per server; no accounts, collaboration or templates.
 - Preview pages are SVG images: document links and text selection are not
   interactive.
-- Share links use base64; very large documents may exceed browser URL limits.
+- Share links use base64 and encode only the active file, not the whole project;
+  very large documents may exceed browser URL limits.
 - Scroll-on-type, hover documentation and compiler version switching are not
   available.
 - Tinymist lints do not bypass Typst’s first-error stop for runtime evaluation.

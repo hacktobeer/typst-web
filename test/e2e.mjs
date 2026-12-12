@@ -51,6 +51,11 @@ async function run() {
   const dataRoot = await mkdtemp(path.join(tmpdir(), "typst-web-e2e-data-"));
   await writeFile(path.join(dataRoot, "main.typ"), "= Main file\n\nMain content.\n");
   await writeFile(path.join(dataRoot, "notes.typ"), "= Notes file\n\nOpened from the data folder.\n");
+  await writeFile(path.join(dataRoot, "chapter.typ"), "#let greeting = [Hello from chapter]\n");
+  await writeFile(
+    path.join(dataRoot, "project-main.typ"),
+    "#import \"chapter.typ\": greeting\n= Project\n#greeting\n",
+  );
 
   const server = spawn(process.execPath, ["server/index.mjs", "--data", dataRoot], {
     cwd: root,
@@ -248,6 +253,38 @@ async function run() {
       await page.locator(".panel-close").click();
       console.log("ok tinymist lint");
     }
+
+    await page.locator('.rail:not(.rail-mobile) [aria-label="Explore files"]').click();
+    await page.waitForSelector(".file-row");
+    await page.locator(".file-row", { hasText: "project-main.typ" }).click();
+    await page.waitForSelector(".file-tab");
+    await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
+    await page.locator(".file-row", { hasText: "chapter.typ" }).click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll(".file-tab-name")].some((tab) => tab.textContent?.includes("chapter.typ")),
+    );
+    await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
+
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("#let greeting = missing_value\n");
+    await page.locator(".file-tab-name", { hasText: "project-main.typ" }).click();
+    await page.waitForSelector(".compile-status.error", { timeout: 15000 });
+    await page.locator('.rail:not(.rail-mobile) [aria-label="See issues and suggestions"]').click();
+    await page.waitForFunction(
+      () => [...document.querySelectorAll(".issue-row")].some((row) => row.textContent?.includes("chapter.typ")),
+      null,
+      { timeout: 15000 },
+    );
+    await page.locator(".issue-row").filter({ hasText: "chapter.typ" }).first().click();
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("missing_value"));
+    assert.ok(
+      await page
+        .locator(".file-tab-name", { hasText: "chapter.typ" })
+        .evaluate((tab) => tab.closest(".file-tab")?.classList.contains("active")),
+    );
+    await page.locator(".panel-close").click();
+    console.log("ok multi-file editing");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(500);

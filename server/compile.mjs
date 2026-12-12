@@ -1,12 +1,12 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { zipSync } from "fflate";
+import { copyProjectTo, validateEntry, validateProjectFiles, writeProjectFile } from "./files.mjs";
 
 const TYPST = process.env.TYPST || "typst";
-const MAX_SOURCE = 2 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 
 const ANSI = /\x1b\[[0-9;]*m/g;
@@ -88,13 +88,14 @@ function parseSize(svg) {
   return match ? { width: Number(match[1]), height: Number(match[2]) } : { width: 595.28, height: 841.89 };
 }
 
-async function withWorkspace(source, fn) {
-  if (typeof source !== "string" || source.length > MAX_SOURCE) {
-    throw new Error("Source must be a string smaller than 2 MB.");
-  }
+async function withProject(entry, files, fn) {
+  validateProjectFiles(files);
   const dir = await mkdtemp(path.join(tmpdir(), "typst-web-"));
   try {
-    await writeFile(path.join(dir, "main.typ"), source, "utf8");
+    await copyProjectTo(dir);
+    for (const [relative, content] of Object.entries(files)) {
+      await writeProjectFile(dir, relative, content);
+    }
     return await fn(dir);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -106,11 +107,12 @@ function pageNumber(file) {
   return match ? Number(match[1]) : 0;
 }
 
-export async function compileSvg(source, signal, known = new Set()) {
+export async function compileProject(entry, files, signal, known = new Set()) {
   const started = performance.now();
-  return withWorkspace(source, async (dir) => {
+  const cleanEntry = validateEntry(entry);
+  return withProject(cleanEntry, files, async (dir) => {
     const result = await run(
-      ["compile", "--diagnostic-format", "short", "--root", dir, "main.typ", "page-{0p}.svg"],
+      ["compile", "--diagnostic-format", "short", "--root", dir, cleanEntry, "page-{0p}.svg"],
       dir,
       TIMEOUT_MS,
       signal,
@@ -142,13 +144,18 @@ export async function compileSvg(source, signal, known = new Set()) {
   });
 }
 
-export async function exportDocument(source, format, signal) {
+export function compileSvg(source, signal, known = new Set()) {
+  return compileProject("main.typ", { "main.typ": source }, signal, known);
+}
+
+export async function exportProject(entry, files, format, signal) {
   if (!["pdf", "png", "svg"].includes(format)) throw new Error("Unsupported export format.");
-  return withWorkspace(source, async (dir) => {
+  const cleanEntry = validateEntry(entry);
+  return withProject(cleanEntry, files, async (dir) => {
     const pattern = format === "pdf" ? "document.pdf" : `page-{0p}.${format}`;
     const args = ["compile", "--diagnostic-format", "short", "--root", dir];
     if (format === "png") args.push("--ppi", "144");
-    args.push("main.typ", pattern);
+    args.push(cleanEntry, pattern);
 
     const result = await run(args, dir, TIMEOUT_MS, signal);
     if (result.aborted) {
@@ -190,6 +197,10 @@ export async function exportDocument(source, format, signal) {
       contentType: "application/zip",
     };
   });
+}
+
+export function exportDocument(source, format, signal) {
+  return exportProject("main.typ", { "main.typ": source }, format, signal);
 }
 
 let versionPromise;

@@ -1,4 +1,4 @@
-import { compileSvg, exportDocument, typstVersion } from "./compile.mjs";
+import { compileProject, compileSvg, exportDocument, exportProject, typstVersion } from "./compile.mjs";
 import { lintService, tinymistVersion } from "./tinymist.mjs";
 import { listTypFiles, readTypFile, writeTypFile } from "./files.mjs";
 
@@ -60,23 +60,27 @@ async function getLintRequest(req) {
   if (typeof parsed.sessionId !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(parsed.sessionId)) {
     throw new Error("Invalid lint session.");
   }
-  if (typeof parsed.source !== "string" || parsed.source.length > 2 * 1024 * 1024) {
-    throw new Error("Invalid lint source.");
+  if (typeof parsed.entry !== "string" || !parsed.files || typeof parsed.files !== "object" || Array.isArray(parsed.files)) {
+    throw new Error("Invalid lint project.");
   }
   const version = Number(parsed.version);
   if (!Number.isInteger(version) || version < 1) throw new Error("Invalid lint version.");
-  return { sessionId: parsed.sessionId, source: parsed.source, version };
+  return { sessionId: parsed.sessionId, entry: parsed.entry, files: parsed.files, version };
 }
 
 async function getBody(req) {
   assertAllowedPost(req);
   const body = await readBody(req);
   const parsed = JSON.parse(body || "{}");
-  if (typeof parsed.source !== "string") throw new Error("Expected a source string.");
   const known = Array.isArray(parsed.known)
     ? parsed.known.filter((value) => typeof value === "string").slice(0, 1000)
     : [];
-  return { source: parsed.source, known };
+  if (parsed.files && typeof parsed.files === "object" && !Array.isArray(parsed.files)) {
+    if (typeof parsed.entry !== "string") throw new Error("Expected a project entry file.");
+    return { entry: parsed.entry, files: parsed.files, known };
+  }
+  if (typeof parsed.source === "string") return { source: parsed.source, known };
+  throw new Error("Expected a source or project files.");
 }
 
 function abortFor(req, res) {
@@ -124,20 +128,28 @@ export async function handleApi(req, res) {
     if (req.method === "POST" && url.pathname === "/api/lint") {
       const lint = await getLintRequest(req);
       try {
-        await lintService.update(lint.sessionId, lint.source, lint.version);
+        await lintService.update(lint.sessionId, lint.entry, lint.files, lint.version);
       } catch {
         throw requestError(503, "Tinymist linting is unavailable.");
       }
       return sendJson(res, 202, { ok: true });
     }
     if (req.method === "POST" && url.pathname === "/api/compile") {
-      const { source, known } = await getBody(req);
-      return sendJson(res, 200, await compileSvg(source, request.signal, new Set(known)));
+      const body = await getBody(req);
+      return sendJson(
+        res,
+        200,
+        body.entry
+          ? await compileProject(body.entry, body.files, request.signal, new Set(body.known))
+          : await compileSvg(body.source, request.signal, new Set(body.known)),
+      );
     }
     if (req.method === "POST" && url.pathname === "/api/export") {
       const format = url.searchParams.get("format") || "pdf";
-      const { source } = await getBody(req);
-      const file = await exportDocument(source, format, request.signal);
+      const body = await getBody(req);
+      const file = body.entry
+        ? await exportProject(body.entry, body.files, format, request.signal)
+        : await exportDocument(body.source, format, request.signal);
       if (res.writableEnded || res.destroyed) return;
       res.writeHead(200, {
         "Content-Type": file.contentType,

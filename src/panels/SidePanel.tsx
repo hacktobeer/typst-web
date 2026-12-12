@@ -22,7 +22,7 @@ type Props = {
   version: string;
   tinymist: TinymistInfo | null;
   onClose: () => void;
-  onJump: (line: number, column?: number) => void;
+  onJump: (line: number, column?: number, file?: string) => void;
   onSettings: (patch: Partial<EditorSettings>) => void;
   onNew: () => void;
   onUpload: () => void;

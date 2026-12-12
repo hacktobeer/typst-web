@@ -3,6 +3,7 @@ import type { EditorView } from "@codemirror/view";
 import { redo, selectAll, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import EditorPane from "./editor/EditorPane";
+import FileTabs from "./components/FileTabs";
 import PreviewPane, { type Zoom } from "./preview/PreviewPane";
 import Rail, { type Panel } from "./components/Rail";
 import SidePanel from "./panels/SidePanel";
@@ -21,7 +22,6 @@ type Orientation = "vertical" | "horizontal";
 
 const SPEED = 0.1;
 const MAX_UPLOAD = 2 * 1024 * 1024;
-const UNTITLED = "__untitled__";
 
 function readTheme(): Theme {
   try {
@@ -34,6 +34,10 @@ function readTheme(): Theme {
 type Persisted = {
   source?: string;
   title?: string;
+  activePath?: string | null;
+  openPaths?: string[];
+  openFiles?: Record<string, string>;
+  savedFiles?: Record<string, string>;
   settings?: Partial<EditorSettings>;
   split?: number;
   viewMode?: ViewMode;
@@ -55,7 +59,13 @@ function loadPersisted(): Persisted | null {
 export default function App() {
   const [persisted] = useState(loadPersisted);
   const [shared] = useState(() => readShareHash());
-  const [source, setSource] = useState(shared ?? persisted?.source ?? sample);
+  const initialActivePath = shared ? null : persisted?.activePath ?? null;
+  const initialOpenFiles = shared ? {} : persisted?.openFiles ?? {};
+  const initialSavedFiles = shared ? {} : persisted?.savedFiles ?? {};
+  const initialOpenPaths = shared ? [] : persisted?.openPaths ?? [];
+  const [source, setSource] = useState(
+    shared ?? (initialActivePath ? initialOpenFiles[initialActivePath] : persisted?.source) ?? sample,
+  );
   const [title, setTitle] = useState(shared ? "Shared document" : persisted?.title ?? "Typst Playground");
   const [pages, setPages] = useState<Page[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
@@ -83,7 +93,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [fileRoot, setFileRoot] = useState("");
   const [fileList, setFileList] = useState<string[]>([]);
-  const [activePath, setActivePath] = useState<string | null>(null);
+  const [activePath, setActivePath] = useState<string | null>(initialActivePath);
+  const [openPaths, setOpenPaths] = useState<string[]>(initialOpenPaths);
+  const [openFiles, setOpenFiles] = useState<Record<string, string>>(initialOpenFiles);
+  const [savedFiles, setSavedFiles] = useState<Record<string, string>>(initialSavedFiles);
   const [docKey, setDocKey] = useState(0);
   const allowSave = useRef(!shared);
   const pageCache = useRef(new Map<string, Page>());
@@ -92,9 +105,7 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
   const activePathRef = useRef<string | null>(null);
-  const drafts = useRef<Record<string, string>>({
-    [UNTITLED]: shared ?? persisted?.source ?? sample,
-  });
+  const pendingJump = useRef<{ line: number; column: number } | null>(null);
   const lintSession = useRef<string>(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -142,14 +153,14 @@ export default function App() {
       try {
         localStorage.setItem(
           "typst-web-state",
-          JSON.stringify({ source, title, settings, split, viewMode, orientation, showToolbar, panel, zoom }),
+          JSON.stringify({ source, title, activePath, openPaths, openFiles, savedFiles, settings, split, viewMode, orientation, showToolbar, panel, zoom }),
         );
       } catch {
         // Storage can be full or unavailable; the document still works in memory.
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [source, title, settings, split, viewMode, orientation, showToolbar, panel, zoom]);
+  }, [source, title, activePath, openPaths, openFiles, savedFiles, settings, split, viewMode, orientation, showToolbar, panel, zoom]);
 
   useEffect(() => {
     compilerInfo()
@@ -170,12 +181,15 @@ export default function App() {
     return () => observer.disconnect();
   }, []);
 
+  const entryFile = activePath ?? "main.typ";
+
   useEffect(() => {
     const controller = new AbortController();
     setStatus("compiling");
     const timer = window.setTimeout(async () => {
       try {
-        const result = await compile(source, controller.signal, [...pageCache.current.keys()]);
+        const projectFiles = { ...openFiles, [entryFile]: source };
+        const result = await compile(entryFile, projectFiles, controller.signal, [...pageCache.current.keys()]);
         if (controller.signal.aborted) return;
         setDiagnostics(result.diagnostics);
         setElapsed(result.elapsedMs);
@@ -203,20 +217,33 @@ export default function App() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [source]);
+  }, [source, openFiles, activePath, entryFile]);
 
   const mergedDiagnostics = useMemo(() => {
     const merged = new Map<string, Diagnostic>();
     for (const diagnostic of diagnostics) {
-      const key = `${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
+      const key = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
       merged.set(key, { ...diagnostic, source: "typst" });
     }
     for (const diagnostic of lintDiagnostics) {
-      const key = `${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
+      const key = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}:${diagnostic.severity}:${diagnostic.message}`;
       if (!merged.has(key)) merged.set(key, diagnostic);
     }
     return [...merged.values()].sort((a, b) => a.line - b.line || a.column - b.column);
   }, [diagnostics, lintDiagnostics]);
+
+  const activeFile = activePath ?? "main.typ";
+  const editorDiagnostics = useMemo(
+    () =>
+      mergedDiagnostics.filter(
+        (diagnostic) => (diagnostic.file || activeFile).replace(/\\/g, "/") === activeFile,
+      ),
+    [mergedDiagnostics, activeFile],
+  );
+  const dirtyPaths = useMemo(
+    () => new Set(openPaths.filter((path) => openFiles[path] !== savedFiles[path])),
+    [openPaths, openFiles, savedFiles],
+  );
 
   const errors = mergedDiagnostics.filter((item) => item.severity === "error");
   const compileStatus = status === "compiling" ? "compiling" : error || errors.length ? "error" : "ready";
@@ -240,20 +267,22 @@ export default function App() {
     const timer = window.setTimeout(() => {
       lintVersion.current += 1;
       setLintDiagnostics([]);
-      void sendLint(lintSession.current, source, lintVersion.current).catch(() => {
+      const projectFiles = { ...openFiles, [entryFile]: source };
+      void sendLint(lintSession.current, entryFile, projectFiles, lintVersion.current).catch(() => {
         setTinymist(null);
         setLintDiagnostics([]);
         notify("Tinymist linting is unavailable.");
       });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [source, tinymist, notify]);
+  }, [source, openFiles, activePath, entryFile, tinymist, notify]);
 
   activePathRef.current = activePath;
 
   const handleSourceChange = useCallback((next: string) => {
     allowSave.current = true;
-    drafts.current[activePathRef.current ?? UNTITLED] = next;
+    const path = activePathRef.current;
+    if (path) setOpenFiles((current) => ({ ...current, [path]: next }));
     setSource(next);
   }, []);
 
@@ -274,25 +303,53 @@ export default function App() {
   const openFile = useCallback(
     async (path: string) => {
       try {
-        let content = drafts.current[path];
+        let content = openFiles[path];
         if (content === undefined) {
           content = (await readProjectFile(path)).content;
-          drafts.current[path] = content;
+          setOpenFiles((current) => ({ ...current, [path]: content! }));
+          setSavedFiles((current) => ({ ...current, [path]: content! }));
         }
+        setOpenPaths((current) => (current.includes(path) ? current : [...current, path]));
         allowSave.current = true;
         setActivePath(path);
         setSource(content);
         setTitle(path);
+        return true;
       } catch (reason) {
         notify(reason instanceof Error ? reason.message : "Could not open file.");
+        return false;
       }
     },
-    [notify],
+    [openFiles, notify],
+  );
+
+  const closeFile = useCallback(
+    (path: string) => {
+      if (openFiles[path] !== savedFiles[path] && !window.confirm(`Close ${path} with unsaved changes?`)) return;
+      const remaining = openPaths.filter((item) => item !== path);
+      if (activePathRef.current === path) {
+        const fallback = remaining[remaining.length - 1] ?? null;
+        setActivePath(fallback);
+        setSource(fallback ? openFiles[fallback] : sample);
+        setTitle(fallback ?? "Typst Playground");
+      }
+      setOpenPaths(remaining);
+      setOpenFiles((current) => {
+        const next = { ...current };
+        delete next[path];
+        return next;
+      });
+      setSavedFiles((current) => {
+        const next = { ...current };
+        delete next[path];
+        return next;
+      });
+    },
+    [openFiles, savedFiles, openPaths],
   );
 
   const setActiveDocument = (path: string | null, content: string, nextTitle: string) => {
     allowSave.current = true;
-    drafts.current[path ?? UNTITLED] = content;
     setActivePath(path);
     setSource(content);
     setTitle(nextTitle);
@@ -342,7 +399,9 @@ export default function App() {
     }
     try {
       await saveProjectFile(path, source);
-      drafts.current[path] = source;
+      setOpenFiles((current) => ({ ...current, [path]: source }));
+      setSavedFiles((current) => ({ ...current, [path]: source }));
+      setOpenPaths((current) => (current.includes(path) ? current : [...current, path]));
       if (activePathRef.current !== path) {
         setActivePath(path);
         setTitle(path);
@@ -358,7 +417,8 @@ export default function App() {
     if (exporting) return;
     setExporting(true);
     try {
-      await exportDocument(source, format);
+      const projectFiles = { ...openFiles, [entryFile]: source };
+      await exportDocument(entryFile, projectFiles, format);
       notify(`Exported ${format.toUpperCase()}`);
     } catch (reason) {
       notify(reason instanceof Error ? reason.message : "Export failed");
@@ -398,13 +458,23 @@ export default function App() {
     }
   };
 
-  const jumpTo = (line: number, column = 1) => {
-    const view = editorView.current;
-    if (!view) return;
+  const jumpInView = (view: EditorView, line: number, column: number) => {
     const lineInfo = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines));
     const position = Math.min(lineInfo.from + Math.max(column - 1, 0), lineInfo.to);
     view.dispatch({ selection: { anchor: position }, scrollIntoView: true });
     view.focus();
+  };
+
+  const jumpTo = async (line: number, column = 1, file?: string) => {
+    const target = (file ?? activePathRef.current ?? "main.typ").replace(/\\/g, "/");
+    if (target !== (activePathRef.current ?? "main.typ")) {
+      pendingJump.current = { line, column };
+      const opened = await openFile(target);
+      if (!opened) pendingJump.current = null;
+      return;
+    }
+    const view = editorView.current;
+    if (view) jumpInView(view, line, column);
   };
 
   const updateSettings = (patch: Partial<EditorSettings>) => setSettings((current) => ({ ...current, ...patch }));
@@ -627,10 +697,17 @@ export default function App() {
                   errorMessage={error}
                 />
               )}
+              <FileTabs
+                paths={openPaths}
+                activePath={activePath}
+                dirty={dirtyPaths}
+                onSelect={(path) => void openFile(path)}
+                onClose={closeFile}
+              />
               <EditorPane
                 key={`${activePath ?? "untitled"}:${docKey}`}
                 initialSource={source}
-                diagnostics={mergedDiagnostics}
+                diagnostics={editorDiagnostics}
                 wrap={settings.wrap}
                 lineNumbers={settings.lineNumbers}
                 vimMode={settings.vim}
@@ -638,6 +715,11 @@ export default function App() {
                 onChange={handleSourceChange}
                 onView={(view) => {
                   editorView.current = view;
+                  const pending = pendingJump.current;
+                  if (view && pending) {
+                    pendingJump.current = null;
+                    jumpInView(view, pending.line, pending.column);
+                  }
                 }}
               />
             </section>
