@@ -3,11 +3,30 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleApi } from "./http.mjs";
+import { configureDataRoot, getDataRoot } from "./files.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || "127.0.0.1";
+
+function dataArgument() {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--data") {
+      if (!args[i + 1]) {
+        console.error("--data requires a folder path.");
+        process.exit(2);
+      }
+      return args[i + 1];
+    }
+    if (args[i].startsWith("--data=")) return args[i].slice("--data=".length);
+  }
+  return undefined;
+}
+
+const dataDir = dataArgument();
+if (dataDir) configureDataRoot(dataDir);
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -61,4 +80,5 @@ createServer(async (req, res) => {
   }
 }).listen(port, host, () => {
   console.log(`typst-web running at http://${host}:${port}`);
+  console.log(`data folder: ${getDataRoot()}`);
 });

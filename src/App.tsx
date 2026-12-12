@@ -10,7 +10,7 @@ import { defaultSettings, type EditorSettings } from "./lib/settings";
 import TopBar from "./components/TopBar";
 import { EditorToolbar, PreviewToolbar } from "./components/Toolbars";
 import type { MenuEntry } from "./components/Menu";
-import { compile, compilerInfo, exportDocument, sendLint, subscribeLint, type Diagnostic, type Page, type TinymistInfo } from "./lib/api";
+import { compile, compilerInfo, exportDocument, listProjectFiles, readProjectFile, sendLint, subscribeLint, type Diagnostic, type Page, type TinymistInfo } from "./lib/api";
 import { applyCommand, type FormatCommand, insertFont } from "./editor/commands";
 import { copyShareLink, readShareHash } from "./lib/share";
 import { sample } from "./sample";
@@ -21,6 +21,7 @@ type Orientation = "vertical" | "horizontal";
 
 const SPEED = 0.1;
 const MAX_UPLOAD = 2 * 1024 * 1024;
+const UNTITLED = "__untitled__";
 
 function readTheme(): Theme {
   try {
@@ -80,12 +81,20 @@ export default function App() {
   const [renameRequest, setRenameRequest] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [fileRoot, setFileRoot] = useState("");
+  const [fileList, setFileList] = useState<string[]>([]);
+  const [activePath, setActivePath] = useState<string | null>(null);
+  const [docKey, setDocKey] = useState(0);
   const allowSave = useRef(!shared);
   const pageCache = useRef(new Map<string, Page>());
   const editorView = useRef<EditorView | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const toastTimer = useRef<number | null>(null);
+  const activePathRef = useRef<string | null>(null);
+  const drafts = useRef<Record<string, string>>({
+    [UNTITLED]: shared ?? persisted?.source ?? sample,
+  });
   const lintSession = useRef<string>(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -240,29 +249,61 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [source, tinymist, notify]);
 
+  activePathRef.current = activePath;
+
   const handleSourceChange = useCallback((next: string) => {
     allowSave.current = true;
+    drafts.current[activePathRef.current ?? UNTITLED] = next;
     setSource(next);
   }, []);
 
-  const setDoc = (text: string) => {
-    allowSave.current = true;
-    const view = editorView.current;
-    if (view) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        selection: { anchor: 0 },
-      });
+  const refreshFiles = useCallback(async () => {
+    try {
+      const result = await listProjectFiles();
+      setFileRoot(result.root);
+      setFileList(result.files);
+    } catch {
+      // The file API is optional; the editor still works with the sample.
     }
-    setSource(text);
+  }, []);
+
+  useEffect(() => {
+    void refreshFiles();
+  }, [refreshFiles]);
+
+  const openFile = useCallback(
+    async (path: string) => {
+      try {
+        let content = drafts.current[path];
+        if (content === undefined) {
+          content = (await readProjectFile(path)).content;
+          drafts.current[path] = content;
+        }
+        allowSave.current = true;
+        setActivePath(path);
+        setSource(content);
+        setTitle(path);
+      } catch (reason) {
+        notify(reason instanceof Error ? reason.message : "Could not open file.");
+      }
+    },
+    [notify],
+  );
+
+  const setActiveDocument = (path: string | null, content: string, nextTitle: string) => {
+    allowSave.current = true;
+    drafts.current[path ?? UNTITLED] = content;
+    setActivePath(path);
+    setSource(content);
+    setTitle(nextTitle);
+    setDocKey((value) => value + 1);
   };
 
   const canReplace = () => source === sample || window.confirm("Replace the current document?");
 
   const newFile = () => {
     if (!canReplace()) return;
-    setDoc(sample);
-    setTitle("Typst Playground");
+    setActiveDocument(null, sample, "Typst Playground");
     setDiagnostics([]);
     notify("New document");
   };
@@ -279,8 +320,7 @@ export default function App() {
     }
     if (!canReplace()) return;
     const text = await file.text();
-    setDoc(text);
-    setTitle(file.name.replace(/\.typ$/i, ""));
+    setActiveDocument(null, text, file.name.replace(/\.typ$/i, ""));
   };
 
   const runView = (fn: (view: EditorView) => void) => {
@@ -529,6 +569,11 @@ export default function App() {
               panel={panel}
               source={source}
               title={title}
+              fileRoot={fileRoot}
+              fileList={fileList}
+              activePath={activePath}
+              onOpenFile={(path) => void openFile(path)}
+              onRefreshFiles={() => void refreshFiles()}
               diagnostics={mergedDiagnostics}
               settings={settings}
               version={version}
@@ -555,6 +600,7 @@ export default function App() {
                 />
               )}
               <EditorPane
+                key={`${activePath ?? "untitled"}:${docKey}`}
                 initialSource={source}
                 diagnostics={mergedDiagnostics}
                 wrap={settings.wrap}

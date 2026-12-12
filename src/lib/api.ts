@@ -13,6 +13,10 @@ export type Diagnostic = {
   source?: "typst" | "tinymist";
 };
 
+export type ProjectFiles = { root: string; files: string[] };
+
+export type ProjectFile = { path: string; content: string };
+
 export type CompileResult = {
   pages: ServerPage[];
   diagnostics: Diagnostic[];
@@ -37,6 +41,18 @@ export async function compile(source: string, signal?: AbortSignal, known: strin
     body: JSON.stringify({ source, known }),
     signal,
   });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
+
+export async function listProjectFiles(): Promise<ProjectFiles> {
+  const response = await fetch("/api/files");
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
+
+export async function readProjectFile(path: string): Promise<ProjectFile> {
+  const response = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
   if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }

@@ -11,6 +11,11 @@ type Props = {
   panel: Panel;
   source: string;
   title: string;
+  fileRoot: string;
+  fileList: string[];
+  activePath: string | null;
+  onOpenFile: (path: string) => void;
+  onRefreshFiles: () => void;
   diagnostics: Diagnostic[];
   settings: EditorSettings;
   version: string;
@@ -40,7 +45,15 @@ export default function SidePanel(props: Props) {
       </header>
       <div className="side-panel-body">
         {panel === "file" && (
-          <FilePanel title={props.title} onNew={props.onNew} onUpload={props.onUpload} onSelect={() => undefined} />
+          <FilePanel
+            root={props.fileRoot}
+            files={props.fileList}
+            activePath={props.activePath}
+            onOpen={props.onOpenFile}
+            onRefresh={props.onRefreshFiles}
+            onNew={props.onNew}
+            onUpload={props.onUpload}
+          />
         )}
         {panel === "outline" && <OutlinePanel source={props.source} onJump={props.onJump} />}
         {panel === "issues" && <IssuesPanel diagnostics={props.diagnostics} onJump={props.onJump} />}

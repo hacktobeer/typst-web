@@ -1,5 +1,6 @@
 import { compileSvg, exportDocument, typstVersion } from "./compile.mjs";
 import { lintService, tinymistVersion } from "./tinymist.mjs";
+import { listTypFiles, readTypFile } from "./files.mjs";
 
 const MAX_BODY = 4 * 1024 * 1024;
 const JSON_TYPE = /^application\/json\b/i;
@@ -101,6 +102,13 @@ export async function handleApi(req, res) {
   try {
     if (req.method === "GET" && url.pathname === "/api/info") {
       return sendJson(res, 200, { typstVersion: await typstVersion(), tinymist: await tinymistVersion() });
+    }
+    if (req.method === "GET" && url.pathname === "/api/files") {
+      return sendJson(res, 200, await listTypFiles());
+    }
+    if (req.method === "GET" && url.pathname === "/api/file") {
+      const filePath = url.searchParams.get("path") || "";
+      return sendJson(res, 200, await readTypFile(filePath));
     }
     if (req.method === "GET" && url.pathname === "/api/lint/stream") {
       const sessionId = url.searchParams.get("session") || "";

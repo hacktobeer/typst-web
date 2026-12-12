@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { request as httpRequest } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ import test, { after, before } from "node:test";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const port = 4500 + Math.floor(Math.random() * 300);
 let server;
+let dataRoot;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -74,7 +76,16 @@ function request(pathname, { method = "GET", headers = {}, body } = {}) {
 }
 
 before(async () => {
-  server = spawn(process.execPath, ["server/index.mjs"], {
+  dataRoot = await mkdtemp(path.join(tmpdir(), "typst-web-data-"));
+  await mkdir(path.join(dataRoot, "sub"), { recursive: true });
+  await mkdir(path.join(dataRoot, ".hidden"), { recursive: true });
+  await writeFile(path.join(dataRoot, "main.typ"), "= Main\n");
+  await writeFile(path.join(dataRoot, "notes.typ"), "= Notes file\n");
+  await writeFile(path.join(dataRoot, "sub", "lib.typ"), "= Library\n");
+  await writeFile(path.join(dataRoot, "skip.txt"), "not typst\n");
+  await writeFile(path.join(dataRoot, ".hidden", "hidden.typ"), "hidden\n");
+
+  server = spawn(process.execPath, ["server/index.mjs", "--data", dataRoot], {
     cwd: root,
     env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
     stdio: ["ignore", "ignore", "ignore"],
@@ -100,6 +111,7 @@ after(async () => {
     sleep(2000),
   ]);
   if (server.exitCode === null) server.kill("SIGKILL");
+  if (dataRoot) await rm(dataRoot, { recursive: true, force: true });
 });
 
 test("malformed URL returns 400 and keeps the server alive", async () => {
@@ -175,4 +187,26 @@ test("tinymist publishes live lint diagnostics over SSE", async (t) => {
 
   const lints = await diagnostics;
   assert.ok(lints.some((item) => /discarded/.test(item.message) && item.source === "tinymist"));
+});
+
+test("--data exposes only .typ files and reads them", async () => {
+  const list = JSON.parse((await request("/api/files")).body);
+  assert.equal(list.root, dataRoot);
+  assert.deepEqual(list.files, ["main.typ", "notes.typ", "sub/lib.typ"]);
+
+  const notes = JSON.parse((await request("/api/file?path=notes.typ")).body);
+  assert.equal(notes.path, "notes.typ");
+  assert.equal(notes.content, "= Notes file\n");
+
+  const nested = JSON.parse((await request("/api/file?path=sub%2Flib.typ")).body);
+  assert.equal(nested.content, "= Library\n");
+
+  const outside = await request("/api/file?path=..%2Fsecret.typ");
+  assert.equal(outside.status, 400);
+
+  const text = await request("/api/file?path=skip.txt");
+  assert.equal(text.status, 400);
+
+  const missing = await request("/api/file?path=missing.typ");
+  assert.equal(missing.status, 404);
 });

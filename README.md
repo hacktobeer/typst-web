@@ -69,6 +69,25 @@ HOST=0.0.0.0 PORT=8080 npm start
 Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
 `npm start`. Keep the host on localhost unless the compiler server is isolated.
 
+## Project files
+
+The server can expose a folder of `.typ` files. Start the production server with
+`--data`:
+
+```sh
+npm start -- --data /path/to/project
+```
+
+For the dev server, use the `TYPST_WEB_DATA` environment variable:
+
+```sh
+TYPST_WEB_DATA=/path/to/project npm run dev
+```
+
+If neither is set, the server uses `./data`, which is ignored by git. The
+**Files** panel lists `.typ` files under that folder; click one to open it.
+Only the configured folder is listed, and only `.typ` files are exposed.
+
 ## Live linting (optional)
 
 Tinymist runs as a language server next to the app. It adds static lint
@@ -103,7 +122,8 @@ errors appear at once.
 - Compiler diagnostics as squiggles, an issues badge and an issues panel with
   click-to-line.
 - Optional live Tinymist linting with source badges in the Issues panel.
-- File, outline, search and settings panels.
+- File opener for a server-side data folder, plus outline, search and settings
+  panels.
 - Light, dark and system themes, persisted in the browser.
 - PDF, PNG and SVG export; multi-page PNG/SVG exports are served as a ZIP.
 - Local persistence and share links that encode the document in the URL hash.

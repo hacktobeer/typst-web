@@ -565,6 +565,7 @@ a { color: inherit; }
 .panel-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .panel-note code { font-family: var(--mono); font-size: 11px; }
 
+.file-root { overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
 .file-list { display: flex; flex-direction: column; gap: 2px; }
 
 .file-row {

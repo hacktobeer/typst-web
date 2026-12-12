@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -47,7 +48,11 @@ async function run() {
     throw new Error("dist is missing; run npm run build first");
   }
 
-  const server = spawn(process.execPath, ["server/index.mjs"], {
+  const dataRoot = await mkdtemp(path.join(tmpdir(), "typst-web-e2e-data-"));
+  await writeFile(path.join(dataRoot, "main.typ"), "= Main file\n\nMain content.\n");
+  await writeFile(path.join(dataRoot, "notes.typ"), "= Notes file\n\nOpened from the data folder.\n");
+
+  const server = spawn(process.execPath, ["server/index.mjs", "--data", dataRoot], {
     cwd: root,
     env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"],
@@ -76,6 +81,14 @@ async function run() {
     await page.waitForSelector(".paper img", { timeout: 15000 });
     assert.equal(await page.locator(".title-button").innerText(), "Typst Playground");
     console.log("ok 1/9 initial preview");
+
+    await page.locator('.rail:not(.rail-mobile) [aria-label="Explore files"]').click();
+    await page.waitForSelector(".file-row");
+    await page.locator(".file-row", { hasText: "notes.typ" }).click();
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent?.includes("Opened from the data folder"));
+    assert.match(await page.locator(".title-button").innerText(), /notes\.typ/);
+    await page.locator(".panel-close").click();
+    console.log("ok file opener");
 
     await page.locator(".cm-content").click();
     await page.keyboard.press("Control+A");
@@ -242,6 +255,7 @@ async function run() {
     console.log("\nE2E passed");
   } finally {
     await browser.close();
+    if (dataRoot) await rm(dataRoot, { recursive: true, force: true }).catch(() => {});
     if (server.exitCode === null) {
       server.kill("SIGTERM");
       await Promise.race([
