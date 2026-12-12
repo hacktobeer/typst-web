@@ -69,6 +69,7 @@ export default function App() {
   const [renameRequest, setRenameRequest] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const allowSave = useRef(!shared);
   const editorView = useRef<EditorView | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -105,6 +106,7 @@ export default function App() {
   }, [shared]);
 
   useEffect(() => {
+    if (!allowSave.current) return;
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
@@ -168,7 +170,13 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
 
+  const handleSourceChange = useCallback((next: string) => {
+    allowSave.current = true;
+    setSource(next);
+  }, []);
+
   const setDoc = (text: string) => {
+    allowSave.current = true;
     const view = editorView.current;
     if (view) {
       view.dispatch({
@@ -474,7 +482,7 @@ export default function App() {
                 lineNumbers={settings.lineNumbers}
                 vimMode={settings.vim}
                 spellcheck={settings.spellcheck}
-                onChange={setSource}
+                onChange={handleSourceChange}
                 onView={(view) => {
                   editorView.current = view;
                 }}

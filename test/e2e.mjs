@@ -124,11 +124,21 @@ async function run() {
     await page.locator(".share-button").click();
     const shareUrl = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(shareUrl, /#s=/);
+
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type("= Local draft");
+    await page.waitForSelector(".compile-status.ready", { timeout: 15000 });
+    await page.waitForTimeout(700);
+
     const shared = await context.newPage();
     await shared.goto(shareUrl);
     await shared.waitForSelector(".paper img", { timeout: 15000 });
     assert.match(await shared.locator(".cm-content").innerText(), /Share test/);
     assert.equal(await shared.locator(".title-button").innerText(), "Shared document");
+    await shared.waitForTimeout(700);
+    const saved = await shared.evaluate(() => localStorage.getItem("typst-web-state"));
+    assert.match(saved || "", /Local draft/);
     await shared.close();
     console.log("ok 8/9 share link round-trip");
 

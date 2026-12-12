@@ -20,24 +20,40 @@ const mime = {
 };
 
 createServer(async (req, res) => {
-  if (req.url?.startsWith("/api/")) return handleApi(req, res);
-  const pathname = decodeURIComponent(new URL(req.url || "/", "http://localhost").pathname);
-  let file = path.join(dist, pathname);
-  if (!file.startsWith(dist)) {
-    res.writeHead(403).end("Forbidden");
-    return;
-  }
   try {
-    if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
+    if (req.url?.startsWith("/api/")) return await handleApi(req, res);
+
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url || "/", "http://localhost").pathname);
+    } catch {
+      res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Bad request");
+      return;
+    }
+
+    let file = path.resolve(dist, `.${pathname}`);
+    const relative = path.relative(dist, file);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      res.writeHead(403).end("Forbidden");
+      return;
+    }
+
+    try {
+      if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
+    } catch {
+      file = path.join(dist, "index.html");
+    }
+    try {
+      const data = await readFile(file);
+      res.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
+      res.end(data);
+    } catch {
+      res.writeHead(404).end("Not found");
+    }
   } catch {
-    file = path.join(dist, "index.html");
-  }
-  try {
-    const data = await readFile(file);
-    res.writeHead(200, { "Content-Type": mime[path.extname(file)] || "application/octet-stream" });
-    res.end(data);
-  } catch {
-    res.writeHead(404).end("Not found");
+    if (!res.headersSent) res.writeHead(500).end("Internal server error");
+    else res.destroy();
   }
 }).listen(port, host, () => {
   console.log(`typst-web running at http://${host}:${port}`);

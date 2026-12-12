@@ -1,6 +1,13 @@
 import { compileSvg, exportDocument, typstVersion } from "./compile.mjs";
 
 const MAX_BODY = 4 * 1024 * 1024;
+const JSON_TYPE = /^application\/json\b/i;
+
+function requestError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -26,7 +33,25 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
+function assertAllowedPost(req) {
+  const origin = req.headers.origin;
+  if (origin) {
+    let sameOrigin = false;
+    try {
+      sameOrigin = new URL(origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase();
+    } catch {
+      sameOrigin = false;
+    }
+    if (!sameOrigin) throw requestError(403, "Cross-origin requests are not allowed.");
+  }
+
+  if (!JSON_TYPE.test(req.headers["content-type"] || "")) {
+    throw requestError(415, "Expected Content-Type: application/json.");
+  }
+}
+
 async function getSource(req) {
+  assertAllowedPost(req);
   const body = await readBody(req);
   const parsed = JSON.parse(body || "{}");
   if (typeof parsed.source !== "string") throw new Error("Expected a source string.");
@@ -54,6 +79,6 @@ export async function handleApi(req, res) {
     }
     sendJson(res, 404, { error: "Not found." });
   } catch (error) {
-    sendJson(res, 400, { error: error.message, diagnostics: error.diagnostics || [] });
+    sendJson(res, error.status || 400, { error: error.message, diagnostics: error.diagnostics || [] });
   }
 }
