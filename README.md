@@ -6,6 +6,8 @@ compiled pages in a React + CodeMirror 6 editor.
 
 <img width="434" height="232" alt="typst-web-screenshot" src="https://github.com/user-attachments/assets/69afcfba-aa49-4c12-a48d-5c1934ed3a01" />
 
+Note: In case you prefer a client only Typst web interface based on a WebAssembly runtime, look at https://github.com/ost-fh/typst-web
+
 ## Requirements
 
 - Node.js 20.19+ or 22.12+ (tested on Node 26)
