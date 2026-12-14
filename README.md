@@ -85,7 +85,7 @@ or set `TYPST_WEB_DATA` to another path.
 
 Every push to `main` builds the image in
 `.github/workflows/docker.yml` and pushes it to
-`ghcr.io/<owner>/<repo>` tagged `latest` and `sha-<commit>`.
+`ghcr.io/hacktobeer/typst-web` tagged `latest` and `sha-<commit>`.
 
 ## Project files
 
