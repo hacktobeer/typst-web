@@ -69,6 +69,22 @@ HOST=0.0.0.0 PORT=8080 npm start
 Defaults are `127.0.0.1:5173` for `npm run dev` and `127.0.0.1:3000` for
 `npm start`. Keep the host on localhost unless the compiler server is isolated.
 
+## Docker
+
+```sh
+docker build -t typst-web .
+docker run --rm -p 3000:3000 -v "$PWD/data:/data" typst-web
+```
+
+Open <http://127.0.0.1:3000>. The image bundles Typst 0.15.1 and Tinymist
+0.15.14, binds to `0.0.0.0:3000`, runs as the unprivileged `node` user and
+uses `/data` as its data folder. Mount a host folder there to keep documents,
+or set `TYPST_WEB_DATA` to another path.
+
+Every push to `main` builds the image in
+`.github/workflows/docker.yml` and pushes it to
+`ghcr.io/<owner>/<repo>` tagged `latest` and `sha-<commit>`.
+
 ## Project files
 
 The server can expose a folder of `.typ` files. Start the production server with
